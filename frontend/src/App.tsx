@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   analyzeJob,
   createSideCVText,
@@ -17,7 +17,10 @@ import {
 } from "./api/client";
 import { HistorySidebar } from "./components/HistorySidebar";
 import { JobInputStep } from "./components/JobInputStep";
-import { MasterProfileStep } from "./components/MasterProfileStep";
+import {
+  MasterProfileStep,
+  type ImportProgressState,
+} from "./components/MasterProfileStep";
 import { PreviewExportStep } from "./components/PreviewExportStep";
 import { QuestionnaireStep } from "./components/QuestionnaireStep";
 import { SettingsModal } from "./components/SettingsModal";
@@ -101,6 +104,16 @@ export default function App() {
   const [saveToMemory, setSaveToMemory] = useState(true);
   const [tailorResult, setTailorResult] = useState<TailorResponse | null>(null);
 
+  const [importProgress, setImportProgress] =
+    useState<ImportProgressState | null>(null);
+  const [uploadedSource, setUploadedSource] = useState<{
+    filename: string;
+    isPdf: boolean;
+    objectUrl?: string;
+    textContent?: string;
+  } | null>(null);
+  const importAbortRef = useRef<AbortController | null>(null);
+
   const loadInitial = async () => {
     try {
       const [h, profile, apps] = await Promise.all([
@@ -160,12 +173,77 @@ export default function App() {
       setNotice("Master CV saved locally.");
     });
 
-  const handleImportMaster = (file: File) =>
-    wrap(async () => {
-      const parsed = await importMasterCVFile(file, session);
-      setMasterCV(parsed);
-      setNotice(`Imported Master CV from ${file.name}.`);
+  const handleCancelImport = () => {
+    importAbortRef.current?.abort();
+    importAbortRef.current = null;
+    setImportProgress(null);
+    setBusy(false);
+  };
+
+  const handleImportMaster = async (file: File) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    // Prepare instant local source preview for the split-screen workbench
+    const isPdf =
+      file.type === "application/pdf" ||
+      file.name.toLowerCase().endsWith(".pdf");
+    if (uploadedSource?.objectUrl) {
+      URL.revokeObjectURL(uploadedSource.objectUrl);
+    }
+    if (isPdf) {
+      setUploadedSource({
+        filename: file.name,
+        isPdf: true,
+        objectUrl: URL.createObjectURL(file),
+      });
+    } else {
+      const textContent = await file.text();
+      setUploadedSource({
+        filename: file.name,
+        isPdf: false,
+        textContent,
+      });
+    }
+
+    const controller = new AbortController();
+    importAbortRef.current = controller;
+
+    setImportProgress({
+      active: true,
+      filename: file.name,
+      fileSizeBytes: file.size,
+      stage: 1,
+      elapsedSeconds: 0,
     });
+
+    const startMs = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      setImportProgress((prev) => {
+        if (!prev) return null;
+        const stage: 1 | 2 | 3 | 4 =
+          elapsed < 2 ? 1 : elapsed < 6 ? 2 : elapsed < 14 ? 3 : 4;
+        return { ...prev, elapsedSeconds: elapsed, stage };
+      });
+    }, 500);
+
+    try {
+      const parsed = await importMasterCVFile(file, session, controller.signal);
+      setMasterCV(parsed);
+      setNotice(
+        `Extracted Master CV from ${file.name} (${parsed.experience.length} roles, ${parsed.education.length} education, ${parsed.projects.length} projects).`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Import failed");
+    } finally {
+      window.clearInterval(timer);
+      importAbortRef.current = null;
+      setImportProgress(null);
+      setBusy(false);
+    }
+  };
 
   const handleUploadSideCV = (label: string, file: File) =>
     wrap(async () => {
@@ -376,6 +454,9 @@ export default function App() {
             qaMemory={qaMemory}
             maxSideCVs={health?.max_side_cvs ?? 3}
             busy={busy}
+            importProgress={importProgress}
+            uploadedSource={uploadedSource}
+            onCancelImport={handleCancelImport}
             onUpdateMasterCV={setMasterCV}
             onSaveMasterCV={handleSaveMaster}
             onImportFile={handleImportMaster}

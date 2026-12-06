@@ -65,6 +65,7 @@ class GeminiService:
         interaction_input: Any,
         response_model: type[T],
         temperature: float = 0.2,
+        timeout: float = 60.0,
     ) -> T:
         client = self._get_client()
         schema = response_model.model_json_schema()
@@ -81,9 +82,17 @@ class GeminiService:
                 },
                 generation_config={"temperature": temperature},
                 store=False,
+                timeout=timeout,
             )
         except Exception as first_exc:
-            # Fallback: request strict JSON via prompt if the backend rejects a complex JSON schema construct
+            # Do not waste time retrying auth/quota/timeout errors with a fallback prompt
+            msg = str(first_exc).lower()
+            if any(k in msg for k in ("api key", "api_key", "401", "403", "429", "quota", "timed out", "timeout")):
+                raise GeminiAPIError(
+                    f"Gemini API error ({self.model}): {first_exc}"
+                ) from first_exc
+
+            # Fallback: request strict JSON via prompt if the API rejects a complex JSON schema construct
             schema_json = json.dumps(schema)
             fallback_sys = (
                 f"{system_instruction}\n\n"
@@ -96,6 +105,7 @@ class GeminiService:
                     system_instruction=fallback_sys,
                     generation_config={"temperature": temperature},
                     store=False,
+                    timeout=timeout,
                 )
             except Exception as second_exc:
                 raise GeminiAPIError(
@@ -178,6 +188,7 @@ class GeminiService:
                 ],
                 generation_config={"temperature": 0.0},
                 store=False,
+                timeout=60.0,
             )
         except Exception as exc:
             raise GeminiAPIError(

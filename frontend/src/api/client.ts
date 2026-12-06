@@ -71,18 +71,40 @@ export async function saveMasterCV(cv: MasterCV): Promise<MasterCV> {
 
 export async function importMasterCVFile(
   file: File,
-  session: SessionGeminiConfig
+  session: SessionGeminiConfig,
+  signal?: AbortSignal
 ): Promise<MasterCV> {
   const form = new FormData();
   form.append("file", file);
   form.append("save", "true");
-  return handleJson<MasterCV>(
-    await fetch("/api/profile/import", {
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 75000);
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener("abort", onExternalAbort);
+
+  try {
+    const res = await fetch("/api/profile/import", {
       method: "POST",
       headers: buildHeaders(session, false),
       body: form,
-    })
-  );
+      signal: controller.signal,
+    });
+    return await handleJson<MasterCV>(res);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      if (signal?.aborted) {
+        throw new Error("Import cancelled by user.");
+      }
+      throw new Error(
+        "Import timed out after 75s. Check that the FastAPI backend is running, your GEMINI_API_KEY is valid, and retry."
+      );
+    }
+    throw err;
+  } finally {
+    window.clearTimeout(timer);
+    signal?.removeEventListener("abort", onExternalAbort);
+  }
 }
 
 export async function uploadSideCVFile(

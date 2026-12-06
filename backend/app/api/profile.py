@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_gemini_service, get_store
 from app.schemas.cv import MasterCV, SideCV, SideCVCreate, SideCVToggle
@@ -36,9 +37,17 @@ async def import_master_cv(
     gemini: GeminiService = Depends(get_gemini_service),
 ) -> MasterCV:
     content = await file.read()
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded file exceeds the 15 MB limit. Please compress the PDF and try again.",
+        )
     try:
-        parsed = import_master_cv_from_upload(
-            file.filename or "cv.pdf", content, gemini
+        parsed = await run_in_threadpool(
+            import_master_cv_from_upload,
+            file.filename or "cv.pdf",
+            content,
+            gemini,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -72,9 +81,17 @@ async def upload_side_cv(
     gemini: GeminiService = Depends(get_gemini_service),
 ) -> SideCV:
     content = await file.read()
+    if len(content) > 15 * 1024 * 1024:
+        raise HTTPException(
+            status_code=413,
+            detail="Uploaded file exceeds the 15 MB limit.",
+        )
     try:
-        raw_text, source_type = extract_text_from_upload(
-            file.filename or "side_cv.pdf", content, gemini=gemini
+        raw_text, source_type = await run_in_threadpool(
+            extract_text_from_upload,
+            file.filename or "side_cv.pdf",
+            content,
+            gemini,
         )
         return store.add_side_cv(
             SideCVCreate(
