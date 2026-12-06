@@ -64,15 +64,17 @@ export const HistorySidebar: React.FC<Props> = ({
   return (
     <aside className="sidebar">
       <div className="brand">
-        <div className="brand-top">
+        <div className="brand-top" style={{ gap: 12 }}>
           <img
             src="/logo.svg"
             alt="Deutsch CV Tailor logo"
             className="brand-logo"
           />
-          <h1>Deutsch CV Tailor</h1>
+          <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+            <h1>Deutsch CV Tailor</h1>
+            <span>AI German &amp; English ATS Studio</span>
+          </div>
         </div>
-        <span>AI German &amp; English ATS Studio</span>
       </div>
 
       <button className="btn primary" onClick={onNewApplication}>
