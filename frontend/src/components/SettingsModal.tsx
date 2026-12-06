@@ -72,11 +72,35 @@ export const SettingsModal: React.FC<Props> = ({
             </select>
           </label>
 
-          <div className="alert info" style={{ marginBottom: 0 }}>
-            <strong>LaTeX Compiler:</strong>{" "}
-            {health?.latex_compiler
-              ? `${health.latex_compiler} (${health.latex_compiler_path})`
-              : "Not detected — run scripts/setup_latex.sh"}
+          <div
+            className="alert info"
+            style={{
+              marginBottom: 0,
+              flexDirection: "column",
+              gap: 4,
+            }}
+          >
+            <div className="row" style={{ gap: 6 }}>
+              <strong>LaTeX Compiler:</strong>
+              {health?.latex_compiler ? (
+                <span className="badge matched">{health.latex_compiler}</span>
+              ) : (
+                <span className="badge missing">Not detected</span>
+              )}
+            </div>
+            <div
+              style={{
+                fontFamily: '"JetBrains Mono", monospace',
+                fontSize: "0.75rem",
+                lineHeight: 1.45,
+                overflowWrap: "anywhere",
+                wordBreak: "break-word",
+                width: "100%",
+              }}
+            >
+              {health?.latex_compiler_path ||
+                "Run scripts/setup_latex.sh to install tectonic."}
+            </div>
           </div>
         </div>
       </div>
