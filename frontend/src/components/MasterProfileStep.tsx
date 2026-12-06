@@ -531,7 +531,17 @@ export const MasterProfileStep: React.FC<Props> = ({
 
       {qaMemory.length > 0 && (
         <div className="card">
-          <h3>Saved Q&amp;A Memory ({qaMemory.length})</h3>
+          <h3 style={{ marginBottom: 10 }}>
+            Saved Q&amp;A Memory ({qaMemory.length})
+          </h3>
+          <div className="alert info" style={{ marginBottom: 14 }}>
+            <span>
+              <strong>What is Q&amp;A Memory?</strong> Concrete details and
+              clarifications you&apos;ve answered in past gap questionnaires.
+              Saved answers are reused automatically on future job applications
+              so you never have to repeat yourself.
+            </span>
+          </div>
           <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             {qaMemory.map((entry) => {
               const isEditing = editingQaId === entry.id;

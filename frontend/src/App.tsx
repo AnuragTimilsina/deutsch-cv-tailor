@@ -369,6 +369,7 @@ export default function App() {
       stage: 1,
       elapsedSeconds: 0,
     });
+    window.scrollTo({ top: 0, behavior: "smooth" });
 
     const [t2, t3, t4] = config.stageTimings ?? [2, 6, 12];
     const startMs = Date.now();

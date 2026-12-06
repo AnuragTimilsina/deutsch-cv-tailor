@@ -71,16 +71,11 @@ export const SideCVManager: React.FC<Props> = ({
 
   return (
     <div className="card">
-      <div className="row-between" style={{ marginBottom: 12 }}>
+      <div className="row-between" style={{ marginBottom: 10 }}>
         <div>
           <h3>
             Side CVs for Extra Context ({sideCVs.length}/{maxSideCVs})
           </h3>
-          <span className="muted">
-            Attach up to {maxSideCVs} specialized CVs (e.g. Research CV, Backend
-            CV, German Lebenslauf). Active Side CVs enrich gap analysis and
-            tailoring automatically.
-          </span>
         </div>
 
         {isFull ? (
@@ -98,6 +93,16 @@ export const SideCVManager: React.FC<Props> = ({
             Add Another Side CV ({sideCVs.length}/{maxSideCVs})
           </button>
         ) : null}
+      </div>
+
+      <div className="alert info" style={{ marginBottom: 14 }}>
+        <span>
+          <strong>What are Side CVs?</strong> Up to {maxSideCVs} optional
+          specialized resumes (e.g. Research CV, Backend CV, German Lebenslauf)
+          that supply extra verified projects, metrics, and skills beyond your
+          Master CV — reducing repetitive gap questions without inventing
+          experience.
+        </span>
       </div>
 
       {/* Uploaded Side CV Cards */}
