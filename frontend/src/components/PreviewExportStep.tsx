@@ -1,10 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Check,
   Code2,
-  Columns2,
   Download,
   Eye,
   Loader2,
+  Pencil,
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
@@ -38,10 +39,11 @@ export const PreviewExportStep: React.FC<Props> = ({
   const [activeLang, setActiveLang] = useState<SingleLanguage>(
     availableLangs[0] || "de"
   );
-  const [viewMode, setViewMode] = useState<"latex" | "pdf" | "edit">("latex");
+  const [viewMode, setViewMode] = useState<"latex" | "pdf">("latex");
+  const [isEditingLatex, setIsEditingLatex] = useState(false);
   const [editedLatex, setEditedLatex] = useState<Record<string, string>>({});
-  const [autoCompile, setAutoCompile] = useState(true);
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfDirty, setPdfDirty] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -64,8 +66,10 @@ export const PreviewExportStep: React.FC<Props> = ({
   // Sync fresh LaTeX sources after ATS optimization or new tailoring run
   useEffect(() => {
     setEditedLatex({});
+    setPdfDirty(false);
     if (optimizationRevision > 0) {
-      setViewMode("edit");
+      setViewMode("latex");
+      setIsEditingLatex(false);
       setPdfUrl((prev) => {
         if (prev) URL.revokeObjectURL(prev);
         return null;
@@ -85,7 +89,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     editedLatex[activeLang] !== baseTex;
   const currentATS: ATSScoreReport | undefined = result.ats_reports[activeLang];
 
-  const compileLivePreview = useCallback(
+  const compileManual = useCallback(
     async (texToCompile: string, lang: SingleLanguage) => {
       compileAbortRef.current?.abort();
       const controller = new AbortController();
@@ -106,6 +110,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           if (prev) URL.revokeObjectURL(prev);
           return URL.createObjectURL(blob);
         });
+        setPdfDirty(false);
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
@@ -121,18 +126,6 @@ export const PreviewExportStep: React.FC<Props> = ({
     },
     [result.application_id]
   );
-
-  // Debounced auto-compile while in side-by-side Edit LaTeX mode
-  useEffect(() => {
-    if (viewMode !== "edit" || !currentTex.trim()) return;
-    if (!autoCompile && pdfUrl) return;
-
-    const delay = pdfUrl ? 1200 : 150;
-    const handle = window.setTimeout(() => {
-      void compileLivePreview(currentTex, activeLang);
-    }, delay);
-    return () => window.clearTimeout(handle);
-  }, [viewMode, currentTex, activeLang, autoCompile, compileLivePreview, pdfUrl]);
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -175,12 +168,10 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   const handleOpenPdfOnly = async () => {
     setViewMode("pdf");
-    await compileLivePreview(currentTex, activeLang);
-  };
-
-  const handleOpenSplitEditor = () => {
-    setViewMode("edit");
-    void compileLivePreview(currentTex, activeLang);
+    setIsEditingLatex(false);
+    if (!pdfUrl || pdfDirty) {
+      await compileManual(currentTex, activeLang);
+    }
   };
 
   const handleResetTex = () => {
@@ -189,6 +180,7 @@ export const PreviewExportStep: React.FC<Props> = ({
       delete next[activeLang];
       return next;
     });
+    setPdfDirty(true);
   };
 
   return (
@@ -197,7 +189,7 @@ export const PreviewExportStep: React.FC<Props> = ({
         <div className="row-between" style={{ marginBottom: 14 }}>
           <div>
             <h2 style={{ marginBottom: 4 }}>
-              4. Tailored CV Preview, Live LaTeX Editor &amp; ATS
+              4. Tailored CV Preview, LaTeX Editor &amp; ATS
             </h2>
             <span className="muted">
               Application ID: <code>{result.application_id}</code>
@@ -248,6 +240,7 @@ export const PreviewExportStep: React.FC<Props> = ({
               className={`step-pill ${activeLang === lang ? "active" : ""}`}
               onClick={() => {
                 setActiveLang(lang);
+                setPdfDirty(true);
                 setPdfUrl((prev) => {
                   if (prev) URL.revokeObjectURL(prev);
                   return null;
@@ -290,7 +283,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           </div>
         )}
 
-        {/* View Mode Bar: Read-Only LaTeX | Edit LaTeX (Side-by-Side) | Full PDF */}
+        {/* Clean 2-tab View Bar: LaTeX Source (.tex) | Full PDF Preview */}
         <div className="row-between" style={{ marginBottom: 12 }}>
           <div className="row">
             <button
@@ -299,13 +292,6 @@ export const PreviewExportStep: React.FC<Props> = ({
             >
               <Code2 size={15} />
               LaTeX Source (.tex)
-            </button>
-            <button
-              className={`btn ${viewMode === "edit" ? "primary" : ""}`}
-              onClick={handleOpenSplitEditor}
-            >
-              <Columns2 size={15} />
-              Edit LaTeX (Side-by-Side)
             </button>
             <button
               className={`btn ${viewMode === "pdf" ? "primary" : ""}`}
@@ -318,123 +304,179 @@ export const PreviewExportStep: React.FC<Props> = ({
                 : "Full PDF Preview"}
             </button>
           </div>
-
-          {viewMode === "edit" && (
-            <div className="row">
-              <label className="row" style={{ fontSize: "0.82rem" }}>
-                <input
-                  type="checkbox"
-                  checked={autoCompile}
-                  onChange={(e) => setAutoCompile(e.target.checked)}
-                />
-                Live Auto-Compile
-              </label>
-              <button
-                className="btn"
-                disabled={exporting}
-                onClick={() => void compileLivePreview(currentTex, activeLang)}
-              >
-                {exporting ? (
-                  <Loader2 size={14} className="spin" />
-                ) : (
-                  <RefreshCw size={14} />
-                )}
-                Recompile Now
-              </button>
-              {isModified && (
-                <button className="btn danger" onClick={handleResetTex}>
-                  <RotateCcw size={14} />
-                  Reset
-                </button>
-              )}
-            </div>
-          )}
         </div>
 
         {pdfError && <div className="alert error">{pdfError}</div>}
 
-        {/* Side-by-Side Live LaTeX Editor + PDF Preview */}
-        {viewMode === "edit" ? (
-          <div className="workbench-split" style={{ marginBottom: 0 }}>
-            <div className="workbench-pane">
-              <div className="workbench-pane-header">
-                <span>Live LaTeX Editor (cv_{activeLang}.tex)</span>
-                <span className="mono-tag">
-                  {currentTex.split("\n").length} lines
-                </span>
+        {/* LaTeX Source View: Full Source by default; clicking Edit opens Side-by-Side with manual Recompile */}
+        {viewMode === "latex" ? (
+          isEditingLatex ? (
+            <div className="workbench-split" style={{ marginBottom: 0 }}>
+              <div className="workbench-pane">
+                <div className="workbench-pane-header">
+                  <span>Editing cv_{activeLang}.tex</span>
+                  <div className="row" style={{ gap: 6 }}>
+                    {isModified && (
+                      <button
+                        className="btn danger"
+                        style={{ padding: "4px 9px", fontSize: "0.78rem" }}
+                        onClick={handleResetTex}
+                      >
+                        <RotateCcw size={13} />
+                        Reset
+                      </button>
+                    )}
+                    <button
+                      className="btn primary"
+                      style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                      disabled={exporting}
+                      onClick={() => void compileManual(currentTex, activeLang)}
+                    >
+                      {exporting ? (
+                        <Loader2 size={13} className="spin" />
+                      ) : (
+                        <RefreshCw size={13} />
+                      )}
+                      Recompile
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ padding: "4px 9px", fontSize: "0.78rem" }}
+                      onClick={() => setIsEditingLatex(false)}
+                    >
+                      <Check size={13} />
+                      Done
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={currentTex}
+                  onChange={(e) => {
+                    setEditedLatex((prev) => ({
+                      ...prev,
+                      [activeLang]: e.target.value,
+                    }));
+                    setPdfDirty(true);
+                  }}
+                  spellCheck={false}
+                  style={{
+                    width: "100%",
+                    height: 580,
+                    border: "none",
+                    borderRadius: 0,
+                    background: "#0b1120",
+                    color: "#e2e8f0",
+                    padding: 14,
+                    fontFamily:
+                      '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+                    fontSize: "0.79rem",
+                    lineHeight: 1.55,
+                    resize: "none",
+                  }}
+                />
               </div>
-              <textarea
-                value={currentTex}
-                onChange={(e) =>
-                  setEditedLatex((prev) => ({
-                    ...prev,
-                    [activeLang]: e.target.value,
-                  }))
-                }
-                spellCheck={false}
-                style={{
-                  width: "100%",
-                  height: 580,
-                  border: "none",
-                  borderRadius: 0,
-                  background: "#0b1120",
-                  color: "#e2e8f0",
-                  padding: 14,
-                  fontFamily:
-                    '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-                  fontSize: "0.79rem",
-                  lineHeight: 1.55,
-                  resize: "none",
-                }}
-              />
-            </div>
 
-            <div className="workbench-pane">
-              <div className="workbench-pane-header">
-                <span>Live Compiled PDF Preview</span>
-                {exporting ? (
-                  <span className="badge partial">
-                    <Loader2 size={12} className="spin" />
-                    Compiling...
-                  </span>
+              <div className="workbench-pane">
+                <div className="workbench-pane-header">
+                  <span>PDF Preview</span>
+                  {exporting ? (
+                    <span className="badge partial">
+                      <Loader2 size={12} className="spin" />
+                      Compiling...
+                    </span>
+                  ) : pdfDirty ? (
+                    <span className="badge partial">
+                      Unsaved edits — click Recompile
+                    </span>
+                  ) : pdfUrl ? (
+                    <span className="badge matched">Up to date</span>
+                  ) : (
+                    <span className="mono-tag">Not compiled yet</span>
+                  )}
+                </div>
+                {pdfUrl ? (
+                  <iframe
+                    className="pdf-frame"
+                    style={{ height: 580 }}
+                    src={pdfUrl}
+                    title={`Live PDF Preview ${activeLang}`}
+                  />
                 ) : (
-                  <span className="badge matched">Ready</span>
+                  <div
+                    style={{
+                      height: 580,
+                      display: "flex",
+                      flexDirection: "column",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      gap: 12,
+                      color: "var(--muted)",
+                      padding: 24,
+                      textAlign: "center",
+                    }}
+                  >
+                    <div>
+                      Edit your LaTeX on the left and click{" "}
+                      <strong>Recompile</strong> whenever you want to render the
+                      PDF preview.
+                    </div>
+                    <button
+                      className="btn primary"
+                      disabled={exporting}
+                      onClick={() => void compileManual(currentTex, activeLang)}
+                    >
+                      {exporting ? (
+                        <Loader2 size={15} className="spin" />
+                      ) : (
+                        <RefreshCw size={15} />
+                      )}
+                      Recompile PDF Now
+                    </button>
+                  </div>
                 )}
               </div>
-              {pdfUrl ? (
-                <iframe
-                  className="pdf-frame"
-                  style={{ height: 580 }}
-                  src={pdfUrl}
-                  title={`Live PDF Preview ${activeLang}`}
-                />
-              ) : (
-                <div
-                  style={{
-                    height: 580,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "var(--muted)",
-                    padding: 20,
-                    textAlign: "center",
-                  }}
-                >
-                  {exporting
-                    ? "Compiling your LaTeX into PDF..."
-                    : "Click Recompile Now to render the PDF preview."}
-                </div>
-              )}
             </div>
-          </div>
-        ) : viewMode === "pdf" && pdfUrl ? (
+          ) : (
+            <div className="workbench-pane">
+              <div className="workbench-pane-header">
+                <span>
+                  cv_{activeLang}.tex{" "}
+                  <span className="mono-tag" style={{ marginLeft: 6 }}>
+                    {currentTex.split("\n").length} lines
+                  </span>
+                </span>
+                <button
+                  className="btn primary"
+                  style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                  onClick={() => setIsEditingLatex(true)}
+                >
+                  <Pencil size={13} />
+                  Edit
+                </button>
+              </div>
+              <pre className="code-box" style={{ borderRadius: 0 }}>
+                {currentTex}
+              </pre>
+            </div>
+          )
+        ) : pdfUrl ? (
           <iframe
             className="pdf-frame"
             src={pdfUrl}
             title={`CV Preview ${activeLang}`}
           />
         ) : (
-          <pre className="code-box">{currentTex}</pre>
+          <div
+            style={{
+              height: 360,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              color: "var(--muted)",
+            }}
+          >
+            {exporting ? "Compiling PDF..." : "No PDF preview rendered yet."}
+          </div>
         )}
       </div>
 
