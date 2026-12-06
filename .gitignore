@@ -1,3 +1,6 @@
+# .Envs
+.env
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -222,11 +225,86 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# Deutsch CV Tailor local runtime data & frontend builds
-data/
+# ==============================================================================
+# Deutsch CV Tailor — Security, Personal Data (PII), LaTeX & Build Ignores
+# ==============================================================================
+
+# 1. Secrets & API keys (never commit real keys; keep .env.example templates)
 .env
-backend/.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+*.pem
+*.key
+secrets.json
+credentials.json
+
+# 2. Personal CV data (PII), side CVs, Q&A memory & application history
+data/
+**/data/
+master_profile.json
+side_cvs.json
+qa_memory.json
+uploads/
+outputs/
+exports/
+
+# 3. Generated or uploaded CV documents & bundles (keep .tex.j2 templates tracked)
+*.pdf
+*.docx
+*.doc
+*.zip
+cv_de.tex
+cv_en.tex
+*_tailored.tex
+
+# 4. LaTeX compiler auxiliary & cache files
+*.aux
+*.bbl
+*.blg
+*.fdb_latexmk
+*.fls
+*.lof
+*.log
+*.lot
+*.nav
+*.out
+*.snm
+*.synctex.gz
+*.toc
+*.vrb
+*.xdv
+.tectonic/
+
+# 5. Python virtual environments (if created locally inside or near repo)
+.venv/
+.venv-*/
+venv/
+env/
+
+# 6. Frontend (React / Vite / TypeScript / Node)
+node_modules/
 frontend/node_modules/
+dist/
 frontend/dist/
-.DS_Store
+dist-ssr/
+.vite/
 *.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# 7. OS, Editor & temporary scratch files
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+tmp/
+*.tmp
+*.bak
