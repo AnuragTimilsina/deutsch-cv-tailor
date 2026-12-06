@@ -1,0 +1,14 @@
+Werkstudent (m/w/d) Backend & AI Engineering — MusterTech GmbH (Berlin / Remote)
+
+Deine Aufgaben:
+- Entwicklung und Erweiterung unserer Python-Backend-Services mit FastAPI und PostgreSQL
+- Aufbau von LLM-gestützten Dokumenten-Pipelines (Structured Outputs, Evaluation)
+- Containerisierung mit Docker sowie Automatisierung in GitHub Actions (CI/CD)
+- Enge Zusammenarbeit mit dem React/TypeScript-Frontend-Team
+
+Dein Profil:
+- Eingeschriebene:r Studierende:r der Informatik, Data Science oder einer verwandten Fachrichtung
+- Sehr gute Kenntnisse in Python, REST APIs (FastAPI oder Django) und Git
+- Erste Erfahrung mit Docker, SQL/PostgreSQL und modernen AI/ML-Frameworks (z. B. PyTorch)
+- Wünschenswert: Kenntnisse in React/TypeScript oder Kubernetes
+- Sehr gute Englischkenntnisse; Deutschkenntnisse (ab B2) von Vorteil
