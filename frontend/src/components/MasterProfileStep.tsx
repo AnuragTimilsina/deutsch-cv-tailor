@@ -6,13 +6,14 @@ import {
   FileText,
   Layers,
   Loader2,
-  Plus,
   Save,
   Trash2,
   UploadCloud,
   X,
 } from "lucide-react";
 import type { MasterCV, QAMemoryEntry, SideCV } from "../types";
+import { ExtractedProfileCards } from "./ExtractedProfileCards";
+import { SideCVManager } from "./SideCVManager";
 
 export interface ImportProgressState {
   active: boolean;
@@ -86,9 +87,6 @@ export const MasterProfileStep: React.FC<Props> = ({
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
 
-  const [sideLabel, setSideLabel] = useState("");
-  const [sideText, setSideText] = useState("");
-
   const hasStructuredData =
     Boolean(masterCV.contact.full_name) ||
     masterCV.experience.length > 0 ||
@@ -143,261 +141,6 @@ export const MasterProfileStep: React.FC<Props> = ({
       ? 78
       : 95
     : 0;
-
-  const renderStructuredCards = () => (
-    <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-      {/* Contact & Summary */}
-      <div className="entity-card">
-        <div className="entity-card-title">
-          <strong>{masterCV.contact.full_name || "Unnamed Candidate"}</strong>
-          <span className="mono-tag">CONTACT</span>
-        </div>
-        {masterCV.contact.headline && (
-          <div style={{ fontSize: "0.88rem", color: "var(--primary)", marginBottom: 4 }}>
-            {masterCV.contact.headline}
-          </div>
-        )}
-        <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-          {[
-            masterCV.contact.location,
-            masterCV.contact.email,
-            masterCV.contact.phone,
-            masterCV.contact.github,
-            masterCV.contact.linkedin,
-          ]
-            .filter(Boolean)
-            .map((item, i) => (
-              <span key={i} className="mono-tag">
-                {item}
-              </span>
-            ))}
-        </div>
-        {masterCV.summary && (
-          <p className="muted" style={{ margin: 0, color: "var(--text)" }}>
-            {masterCV.summary}
-          </p>
-        )}
-      </div>
-
-      {/* Experience */}
-      {masterCV.experience.length > 0 && (
-        <div>
-          <div className="row-between" style={{ marginBottom: 6 }}>
-            <h3>Experience ({masterCV.experience.length})</h3>
-          </div>
-          {masterCV.experience.map((exp, idx) => (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>
-                  {exp.role} · <span style={{ color: "var(--primary)" }}>{exp.company}</span>
-                </strong>
-                <span className="mono-tag">
-                  {exp.start_date}
-                  {exp.end_date ? ` – ${exp.end_date}` : ""}
-                </span>
-              </div>
-              {exp.location && (
-                <div className="muted" style={{ marginBottom: 6 }}>
-                  {exp.location}
-                </div>
-              )}
-              {exp.bullets.length > 0 && (
-                <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.86rem" }}>
-                  {exp.bullets.map((b, bi) => (
-                    <li key={bi} style={{ marginBottom: 2 }}>
-                      {b}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Education */}
-      {masterCV.education.length > 0 && (
-        <div>
-          <h3 style={{ marginBottom: 6 }}>
-            Education ({masterCV.education.length})
-          </h3>
-          {masterCV.education.map((edu, idx) => (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>{edu.degree}</strong>
-                <span className="mono-tag">
-                  {edu.start_date}
-                  {edu.end_date ? ` – ${edu.end_date}` : ""}
-                </span>
-              </div>
-              <div className="muted">
-                {edu.institution}
-                {edu.location ? `, ${edu.location}` : ""}
-                {edu.grade ? ` · Grade: ${edu.grade}` : ""}
-              </div>
-              {edu.thesis && (
-                <div style={{ fontSize: "0.84rem", marginTop: 4 }}>
-                  <strong>Thesis:</strong> {edu.thesis}
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Projects */}
-      {masterCV.projects.length > 0 && (
-        <div>
-          <h3 style={{ marginBottom: 6 }}>
-            Projects ({masterCV.projects.length})
-          </h3>
-          {masterCV.projects.map((proj, idx) => (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>{proj.name}</strong>
-                {proj.date && <span className="mono-tag">{proj.date}</span>}
-              </div>
-              {proj.tech_stack.length > 0 && (
-                <div className="row" style={{ gap: 5, marginBottom: 6 }}>
-                  {proj.tech_stack.map((t, ti) => (
-                    <span key={ti} className="badge">
-                      {t}
-                    </span>
-                  ))}
-                </div>
-              )}
-              {proj.bullets.length > 0 && (
-                <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.85rem" }}>
-                  {proj.bullets.map((b, bi) => (
-                    <li key={bi}>{b}</li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {/* Publications */}
-      <div>
-        <h3 style={{ marginBottom: 6 }}>
-          Publications ({(masterCV.publications || []).length})
-        </h3>
-        {(masterCV.publications || []).length === 0 ? (
-          <div className="entity-card muted">
-            No publications extracted yet. Add journal/conference papers via
-            JSON Schema or import a CV containing publications.
-          </div>
-        ) : (
-          (masterCV.publications || []).map((pub, idx) => (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>{pub.title}</strong>
-                {pub.date && <span className="mono-tag">{pub.date}</span>}
-              </div>
-              {pub.venue && (
-                <div style={{ fontSize: "0.85rem", color: "var(--primary)", marginBottom: 2 }}>
-                  {pub.venue}
-                </div>
-              )}
-              {pub.authors && (
-                <div className="muted" style={{ fontSize: "0.82rem" }}>
-                  {pub.authors}
-                </div>
-              )}
-              {pub.summary && (
-                <div style={{ fontSize: "0.84rem", marginTop: 4 }}>
-                  {pub.summary}
-                </div>
-              )}
-              {pub.link && (
-                <div style={{ marginTop: 4 }}>
-                  <span className="mono-tag">{pub.link}</span>
-                </div>
-              )}
-            </div>
-          ))
-        )}
-      </div>
-
-      {/* Technical Skills */}
-      <div>
-        <h3 style={{ marginBottom: 6 }}>
-          Technical Skills ({masterCV.skills.length} Groups)
-        </h3>
-        {masterCV.skills.length === 0 ? (
-          <div className="entity-card muted">
-            No skills extracted yet.
-          </div>
-        ) : (
-          <div className="entity-card">
-            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {masterCV.skills.map((sg, idx) => (
-                <div key={idx}>
-                  <div
-                    style={{
-                      fontSize: "0.82rem",
-                      fontWeight: 600,
-                      marginBottom: 4,
-                      color: "var(--primary)",
-                    }}
-                  >
-                    {sg.category}
-                  </div>
-                  <div className="row" style={{ gap: 5 }}>
-                    {sg.items.map((skill, si) => (
-                      <span key={si} className="badge">
-                        {skill}
-                      </span>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Languages */}
-      {masterCV.languages.length > 0 && (
-        <div className="entity-card">
-          <div className="entity-card-title">
-            <strong>Languages</strong>
-            <span className="mono-tag">{masterCV.languages.length}</span>
-          </div>
-          <div className="row" style={{ gap: 6 }}>
-            {masterCV.languages.map((l, idx) => (
-              <span key={idx} className="mono-tag">
-                {l.language}: {l.level}
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* Hobbies & Interests */}
-      <div>
-        <h3 style={{ marginBottom: 6 }}>
-          Hobbies &amp; Interests ({(masterCV.hobbies || []).length})
-        </h3>
-        {(masterCV.hobbies || []).length === 0 ? (
-          <div className="entity-card muted">
-            No hobbies or personal interests extracted yet.
-          </div>
-        ) : (
-          <div className="entity-card">
-            <div className="row" style={{ gap: 6 }}>
-              {(masterCV.hobbies || []).map((hobby, idx) => (
-                <span key={idx} className="badge">
-                  {hobby}
-                </span>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>
-  );
 
   const renderQuickForm = () => (
     <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -488,15 +231,14 @@ export const MasterProfileStep: React.FC<Props> = ({
 
   return (
     <div>
-      {/* Top Studio Document Dropzone */}
       <div className="card">
         <div className="row-between" style={{ marginBottom: 14 }}>
           <div>
             <h2>1. Master CV Extraction Workbench</h2>
             <span className="muted">
               Drop any PDF (LaTeX, Word, Canva, Figma, or scanned) or{" "}
-              <code>.tex</code> file — Gemini reads the visual layout directly
-              into verified structured entities.
+              <code>.tex</code> file — Gemini extracts it into verified
+              structured entities.
             </span>
           </div>
           <div className="row">
@@ -506,7 +248,9 @@ export const MasterProfileStep: React.FC<Props> = ({
                 onClick={() => setShowSplitWorkbench((v) => !v)}
               >
                 <Eye size={15} />
-                {showSplitWorkbench ? "Hide Source Preview" : "Show Source Preview"}
+                {showSplitWorkbench
+                  ? "Hide Source Preview"
+                  : "Show Source Preview"}
               </button>
             )}
             <button
@@ -520,7 +264,6 @@ export const MasterProfileStep: React.FC<Props> = ({
           </div>
         </div>
 
-        {/* Live 4-Stage Extraction Pipeline Progress */}
         {importProgress?.active ? (
           <div className="pipeline-card">
             <div className="row-between">
@@ -531,8 +274,8 @@ export const MasterProfileStep: React.FC<Props> = ({
                     Extracting {importProgress.filename}
                   </strong>
                   <div className="muted" style={{ fontSize: "0.78rem" }}>
-                    {formatBytes(importProgress.fileSizeBytes)} · Multimodal
-                    document parser · Elapsed{" "}
+                    {formatBytes(importProgress.fileSizeBytes)} · Hybrid PDF
+                    parser · Elapsed{" "}
                     <span className="mono-tag">
                       {formatTimer(importProgress.elapsedSeconds)}
                     </span>
@@ -587,12 +330,12 @@ export const MasterProfileStep: React.FC<Props> = ({
             onDrop={handleDrop}
           >
             <div className="dropzone-icon">
-              <UploadCloud size={20} />
+              <UploadCloud size={22} />
             </div>
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}>
               Drop your Master CV here, or click to browse
             </div>
-            <div className="muted" style={{ marginBottom: 12 }}>
+            <div className="muted" style={{ marginBottom: 14 }}>
               Supports every PDF (text, multi-column, Canva, scanned) as well as{" "}
               <code>.tex</code>, <code>.md</code>, and <code>.txt</code> up to
               15 MB
@@ -615,7 +358,6 @@ export const MasterProfileStep: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Extraction Coverage Summary & View Switcher */}
         <div className="row-between" style={{ marginBottom: 14 }}>
           <div className="row" style={{ gap: 6 }}>
             <span className="badge">
@@ -664,7 +406,6 @@ export const MasterProfileStep: React.FC<Props> = ({
 
         {jsonError && <div className="alert error">{jsonError}</div>}
 
-        {/* Split-Screen Source-to-Structured Workbench when a file was uploaded */}
         {uploadedSource && showSplitWorkbench ? (
           <div className="workbench-split">
             <div className="workbench-pane">
@@ -700,7 +441,7 @@ export const MasterProfileStep: React.FC<Props> = ({
                       value={jsonDraft}
                       onChange={(e) => setJsonDraft(e.target.value)}
                       style={{
-                        fontFamily: "ui-monospace, monospace",
+                        fontFamily: '"JetBrains Mono", monospace',
                         fontSize: "0.8rem",
                       }}
                     />
@@ -716,7 +457,7 @@ export const MasterProfileStep: React.FC<Props> = ({
                 ) : viewTab === "form" ? (
                   renderQuickForm()
                 ) : (
-                  renderStructuredCards()
+                  <ExtractedProfileCards masterCV={masterCV} />
                 )}
               </div>
             </div>
@@ -728,7 +469,7 @@ export const MasterProfileStep: React.FC<Props> = ({
               value={jsonDraft}
               onChange={(e) => setJsonDraft(e.target.value)}
               style={{
-                fontFamily: "ui-monospace, monospace",
+                fontFamily: '"JetBrains Mono", monospace',
                 fontSize: "0.82rem",
               }}
             />
@@ -741,133 +482,20 @@ export const MasterProfileStep: React.FC<Props> = ({
         ) : viewTab === "form" || !hasStructuredData ? (
           renderQuickForm()
         ) : (
-          renderStructuredCards()
+          <ExtractedProfileCards masterCV={masterCV} />
         )}
       </div>
 
-      {/* Side CVs (up to 3) */}
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: 10 }}>
-          <div>
-            <h3>
-              Side CVs for Extra Context ({sideCVs.length}/{maxSideCVs})
-            </h3>
-            <span className="muted">
-              Attach up to {maxSideCVs} specialized CVs (e.g. Research CV,
-              Backend CV, German Lebenslauf). Active Side CVs enrich gap
-              analysis and tailoring automatically.
-            </span>
-          </div>
-        </div>
+      <SideCVManager
+        sideCVs={sideCVs}
+        maxSideCVs={maxSideCVs}
+        busy={busy}
+        onUploadSideCV={onUploadSideCV}
+        onCreateSideCVText={onCreateSideCVText}
+        onToggleSideCV={onToggleSideCV}
+        onDeleteSideCV={onDeleteSideCV}
+      />
 
-        {sideCVs.length > 0 && (
-          <div
-            style={{
-              display: "flex",
-              flexDirection: "column",
-              gap: 8,
-              marginBottom: 14,
-            }}
-          >
-            {sideCVs.map((scv) => (
-              <div
-                key={scv.id}
-                className="row-between"
-                style={{
-                  padding: "10px 12px",
-                  border: "1px solid var(--border)",
-                  borderRadius: 9,
-                  background: scv.active ? "var(--surface-tint)" : "#fff",
-                }}
-              >
-                <div>
-                  <strong>{scv.label}</strong>{" "}
-                  <span className="mono-tag">
-                    {scv.source_type.toUpperCase()}
-                  </span>
-                  <div className="muted" style={{ fontSize: "0.78rem" }}>
-                    {scv.content.slice(0, 130)}
-                    {scv.content.length > 130 ? "..." : ""}
-                  </div>
-                </div>
-                <div className="row">
-                  <label className="row" style={{ fontSize: "0.84rem" }}>
-                    <input
-                      type="checkbox"
-                      checked={scv.active}
-                      onChange={(e) => onToggleSideCV(scv.id, e.target.checked)}
-                    />
-                    Active
-                  </label>
-                  <button
-                    className="btn danger"
-                    onClick={() => onDeleteSideCV(scv.id)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {sideCVs.length < maxSideCVs && (
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <div className="grid-2">
-              <label className="field">
-                Side CV Label
-                <input
-                  type="text"
-                  placeholder="e.g. ML Research CV or Backend Werkstudent CV"
-                  value={sideLabel}
-                  onChange={(e) => setSideLabel(e.target.value)}
-                />
-              </label>
-              <label className="field">
-                Upload PDF / .tex / .txt
-                <input
-                  type="file"
-                  accept=".pdf,.tex,.txt,.md,application/pdf"
-                  disabled={busy || !sideLabel.trim()}
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file && sideLabel.trim()) {
-                      onUploadSideCV(sideLabel.trim(), file);
-                      setSideLabel("");
-                    }
-                    e.target.value = "";
-                  }}
-                />
-              </label>
-            </div>
-            <label className="field">
-              Or paste Side CV text directly
-              <textarea
-                rows={2}
-                placeholder="Paste additional CV bullets, projects, or notes..."
-                value={sideText}
-                onChange={(e) => setSideText(e.target.value)}
-              />
-            </label>
-            <div>
-              <button
-                className="btn"
-                disabled={busy || !sideLabel.trim() || !sideText.trim()}
-                onClick={() => {
-                  onCreateSideCVText(sideLabel.trim(), sideText.trim());
-                  setSideLabel("");
-                  setSideText("");
-                }}
-              >
-                <Plus size={15} />
-                Add Side CV from Text
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Saved Q&A Memory */}
       {qaMemory.length > 0 && (
         <div className="card">
           <h3>Saved Q&amp;A Memory ({qaMemory.length})</h3>
