@@ -15,6 +15,7 @@ from app.schemas.workflow import (
     AnalyzeResponse,
     ApplicationRecord,
     ApplicationSummary,
+    CompileLatexRequest,
     ExportRequest,
     TailorRequest,
     TailorResponse,
@@ -172,7 +173,7 @@ def export_cv(
         buf = io.BytesIO()
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for lang, tcv in payload.tailored_cvs.items():
-                tex = render_cv_latex(
+                tex = payload.latex_overrides.get(lang) or render_cv_latex(
                     tcv.cv,
                     language=tcv.language,
                     german_options=payload.german_options,
@@ -200,7 +201,7 @@ def export_cv(
         )
 
     tcv = payload.tailored_cvs[lang_key]
-    tex = render_cv_latex(
+    tex = payload.latex_overrides.get(lang_key) or render_cv_latex(
         tcv.cv,
         language=tcv.language,
         german_options=payload.german_options,
@@ -229,5 +230,35 @@ def export_cv(
         media_type="application/pdf",
         headers={
             "Content-Disposition": f'inline; filename="cv_{lang_key}.pdf"'
+        },
+    )
+
+
+@router.post("/export/compile-tex")
+def compile_custom_tex(
+    payload: CompileLatexRequest,
+    store: LocalStore = Depends(get_store),
+) -> Response:
+    compiled = compile_latex_to_pdf(payload.latex_source)
+    if not compiled.success or not compiled.pdf_bytes:
+        raise HTTPException(
+            status_code=422,
+            detail=f"LaTeX compile error ({compiled.compiler_used or 'no compiler'}): {compiled.log[:500]}",
+        )
+    if payload.application_id:
+        try:
+            rec = store.get_application(payload.application_id)
+            rec.latex_sources[payload.language] = payload.latex_source
+            store.save_application(rec)
+            store.save_application_pdf(
+                payload.application_id, payload.language, compiled.pdf_bytes
+            )
+        except KeyError:
+            pass
+    return Response(
+        content=compiled.pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="cv_{payload.language}.pdf"'
         },
     )

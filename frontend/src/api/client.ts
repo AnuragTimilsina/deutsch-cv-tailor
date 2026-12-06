@@ -267,6 +267,7 @@ export async function optimizeATS(
 export async function exportCVBlob(payload: {
   application_id?: string;
   tailored_cvs: Record<string, TailoredCV>;
+  latex_overrides?: Record<string, string>;
   german_options: GermanCVOptions;
   format: "pdf" | "tex" | "zip";
   language?: SingleLanguage;
@@ -278,6 +279,33 @@ export async function exportCVBlob(payload: {
   });
   if (!res.ok) {
     let detail = `Export failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = String(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return await res.blob();
+}
+
+export async function compileLatexBlob(
+  payload: {
+    application_id?: string;
+    language: SingleLanguage;
+    latex_source: string;
+  },
+  signal?: AbortSignal
+): Promise<Blob> {
+  const res = await fetch("/api/export/compile-tex", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal,
+  });
+  if (!res.ok) {
+    let detail = `LaTeX compilation failed (${res.status})`;
     try {
       const body = await res.json();
       if (body?.detail) detail = String(body.detail);

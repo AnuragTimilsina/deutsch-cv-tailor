@@ -80,9 +80,16 @@ class TailorResponse(BaseModel):
 class ExportRequest(BaseModel):
     application_id: Optional[str] = None
     tailored_cvs: dict[str, TailoredCV]
+    latex_overrides: dict[str, str] = Field(default_factory=dict)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
     format: Literal["pdf", "tex", "zip"] = "pdf"
     language: Optional[Literal["de", "en"]] = None
+
+
+class CompileLatexRequest(BaseModel):
+    application_id: Optional[str] = None
+    language: Literal["de", "en"] = "de"
+    latex_source: str = Field(min_length=10)
 
 
 class ProfileBundle(BaseModel):
