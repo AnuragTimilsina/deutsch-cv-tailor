@@ -1,0 +1,445 @@
+import React, { useEffect, useState } from "react";
+import {
+  analyzeJob,
+  createSideCVText,
+  deleteQAMemory,
+  deleteSideCV,
+  fetchApplication,
+  fetchApplications,
+  fetchHealth,
+  fetchProfile,
+  importMasterCVFile,
+  optimizeATS,
+  saveMasterCV,
+  tailorCV,
+  toggleSideCV,
+  uploadSideCVFile,
+} from "./api/client";
+import { HistorySidebar } from "./components/HistorySidebar";
+import { JobInputStep } from "./components/JobInputStep";
+import { MasterProfileStep } from "./components/MasterProfileStep";
+import { PreviewExportStep } from "./components/PreviewExportStep";
+import { QuestionnaireStep } from "./components/QuestionnaireStep";
+import { SettingsModal } from "./components/SettingsModal";
+import type {
+  AnalyzeResponse,
+  ApplicationSummary,
+  GermanCVOptions,
+  HealthStatus,
+  LanguageMode,
+  MasterCV,
+  PastedJobInput,
+  QAMemoryEntry,
+  QuestionnaireAnswer,
+  SessionGeminiConfig,
+  SideCV,
+  SingleLanguage,
+  TailorResponse,
+} from "./types";
+
+const EMPTY_CV: MasterCV = {
+  contact: {
+    full_name: "",
+    headline: "",
+    email: "",
+    phone: "",
+    location: "",
+    linkedin: "",
+    github: "",
+    website: "",
+    date_of_birth: "",
+    nationality: "",
+    work_permit: "",
+  },
+  summary: "",
+  experience: [],
+  education: [],
+  projects: [],
+  skills: [],
+  languages: [],
+  certifications: [],
+  additional_notes: "",
+};
+
+type Step = 1 | 2 | 3 | 4;
+
+export default function App() {
+  const [step, setStep] = useState<Step>(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [session, setSession] = useState<SessionGeminiConfig>({
+    apiKey: "",
+    model: "gemini-4-hydrogen",
+  });
+
+  const [masterCV, setMasterCV] = useState<MasterCV>(EMPTY_CV);
+  const [sideCVs, setSideCVs] = useState<SideCV[]>([]);
+  const [qaMemory, setQaMemory] = useState<QAMemoryEntry[]>([]);
+  const [applications, setApplications] = useState<ApplicationSummary[]>([]);
+
+  const [job, setJob] = useState<PastedJobInput>({
+    description: "",
+    role_title: "",
+    company: "",
+    source_url: "",
+  });
+  const [languageMode, setLanguageMode] = useState<LanguageMode>("both");
+  const [germanOptions, setGermanOptions] = useState<GermanCVOptions>({
+    include_photo_placeholder: false,
+    include_personal_details: false,
+    include_signature_block: true,
+    signature_place: "",
+    signature_date: "",
+  });
+
+  const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
+  const [answers, setAnswers] = useState<QuestionnaireAnswer[]>([]);
+  const [saveToMemory, setSaveToMemory] = useState(true);
+  const [tailorResult, setTailorResult] = useState<TailorResponse | null>(null);
+
+  const loadInitial = async () => {
+    try {
+      const [h, profile, apps] = await Promise.all([
+        fetchHealth(),
+        fetchProfile(),
+        fetchApplications(),
+      ]);
+      setHealth(h);
+      setSession((prev) => ({
+        ...prev,
+        model: h.default_model || prev.model,
+      }));
+      setMasterCV(profile.master_cv);
+      setSideCVs(profile.side_cvs);
+      setQaMemory(profile.qa_memory);
+      setApplications(apps);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not connect to FastAPI backend on port 8000."
+      );
+    }
+  };
+
+  useEffect(() => {
+    loadInitial();
+  }, []);
+
+  const refreshProfileAndApps = async () => {
+    const [profile, apps] = await Promise.all([
+      fetchProfile(),
+      fetchApplications(),
+    ]);
+    setMasterCV(profile.master_cv);
+    setSideCVs(profile.side_cvs);
+    setQaMemory(profile.qa_memory);
+    setApplications(apps);
+  };
+
+  const wrap = async (fn: () => Promise<void>) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      await fn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Operation failed");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveMaster = () =>
+    wrap(async () => {
+      await saveMasterCV(masterCV);
+      setNotice("Master CV saved locally.");
+    });
+
+  const handleImportMaster = (file: File) =>
+    wrap(async () => {
+      const parsed = await importMasterCVFile(file, session);
+      setMasterCV(parsed);
+      setNotice(`Imported Master CV from ${file.name}.`);
+    });
+
+  const handleUploadSideCV = (label: string, file: File) =>
+    wrap(async () => {
+      await uploadSideCVFile(label, file);
+      await refreshProfileAndApps();
+      setNotice(`Added Side CV "${label}".`);
+    });
+
+  const handleCreateSideCVText = (label: string, content: string) =>
+    wrap(async () => {
+      await createSideCVText(label, content);
+      await refreshProfileAndApps();
+      setNotice(`Added Side CV "${label}".`);
+    });
+
+  const handleToggleSideCV = (id: string, active: boolean) =>
+    wrap(async () => {
+      await toggleSideCV(id, active);
+      await refreshProfileAndApps();
+    });
+
+  const handleDeleteSideCV = (id: string) =>
+    wrap(async () => {
+      await deleteSideCV(id);
+      await refreshProfileAndApps();
+    });
+
+  const handleDeleteQA = (id: string) =>
+    wrap(async () => {
+      await deleteQAMemory(id);
+      await refreshProfileAndApps();
+    });
+
+  const handleAnalyze = () =>
+    wrap(async () => {
+      const res = await analyzeJob(
+        { job, master_cv: masterCV, language_mode: languageMode },
+        session
+      );
+      setAnalysis(res);
+      setAnswers(
+        res.questions.map((q) => ({
+          question_id: q.id,
+          question: q.question,
+          answer: "",
+          target_requirement: q.target_requirement,
+        }))
+      );
+      await refreshProfileAndApps();
+      setStep(3);
+    });
+
+  const handleTailor = () =>
+    wrap(async () => {
+      if (!analysis) return;
+      const res = await tailorCV(
+        {
+          application_id: analysis.application_id,
+          job,
+          job_requirements: analysis.job_requirements,
+          language_mode: languageMode,
+          master_cv: masterCV,
+          answers,
+          save_answers_to_memory: saveToMemory,
+          baseline_ats_score: analysis.baseline_ats_score,
+          german_options: germanOptions,
+        },
+        session
+      );
+      setTailorResult(res);
+      await refreshProfileAndApps();
+      setStep(4);
+    });
+
+  const handleOptimizeATS = (lang: SingleLanguage, acceptedIds: string[]) =>
+    wrap(async () => {
+      if (!analysis || !tailorResult) return;
+      const currentCV = tailorResult.tailored_cvs[lang];
+      const currentReport = tailorResult.ats_reports[lang];
+      if (!currentCV || !currentReport) return;
+
+      const opt = await optimizeATS(
+        {
+          application_id: tailorResult.application_id,
+          job_requirements: analysis.job_requirements,
+          master_cv: masterCV,
+          tailored_cv: currentCV,
+          accepted_suggestion_ids: acceptedIds,
+          all_suggestions: currentReport.suggestions,
+          baseline_score: analysis.baseline_ats_score,
+          german_options: germanOptions,
+        },
+        session
+      );
+
+      setTailorResult({
+        ...tailorResult,
+        tailored_cvs: {
+          ...tailorResult.tailored_cvs,
+          [lang]: opt.tailored_cv,
+        },
+        latex_sources: {
+          ...tailorResult.latex_sources,
+          [lang]: opt.latex_source,
+        },
+        ats_reports: {
+          ...tailorResult.ats_reports,
+          [lang]: opt.ats_report,
+        },
+      });
+      await refreshProfileAndApps();
+      setNotice(
+        `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%`
+      );
+    });
+
+  const handleLoadApplication = (appId: string) =>
+    wrap(async () => {
+      const rec = await fetchApplication(appId);
+      setJob(rec.job);
+      setLanguageMode(rec.language_mode);
+      setAnalysis({
+        application_id: rec.application_id,
+        job_requirements: rec.job_requirements,
+        baseline_ats_score: rec.baseline_ats_score ?? 50,
+        strengths: [],
+        gaps: [],
+        questions: rec.questions,
+        active_side_cvs_used: [],
+      });
+      setAnswers(rec.answers);
+      if (Object.keys(rec.tailored_cvs).length > 0) {
+        setTailorResult({
+          application_id: rec.application_id,
+          language_mode: rec.language_mode,
+          tailored_cvs: rec.tailored_cvs,
+          latex_sources: rec.latex_sources,
+          ats_reports: rec.ats_reports,
+          saved_memory_count: 0,
+        });
+        setStep(4);
+      } else {
+        setTailorResult(null);
+        setStep(3);
+      }
+    });
+
+  const handleNewApplication = () => {
+    setJob({ description: "", role_title: "", company: "", source_url: "" });
+    setAnalysis(null);
+    setAnswers([]);
+    setTailorResult(null);
+    setError(null);
+    setNotice(null);
+    setStep(2);
+  };
+
+  return (
+    <div className="app-shell">
+      <HistorySidebar
+        applications={applications}
+        activeAppId={tailorResult?.application_id || analysis?.application_id || null}
+        onSelectApplication={handleLoadApplication}
+        onNewApplication={handleNewApplication}
+        onOpenSettings={() => setSettingsOpen(true)}
+        health={health}
+      />
+
+      <main className="main-area">
+        <div className="topbar">
+          <div className="stepper">
+            <button
+              className={`step-pill ${step === 1 ? "active" : ""}`}
+              onClick={() => setStep(1)}
+            >
+              1. Master &amp; Side CVs
+            </button>
+            <button
+              className={`step-pill ${step === 2 ? "active" : ""}`}
+              onClick={() => setStep(2)}
+            >
+              2. Paste JD &amp; Language
+            </button>
+            <button
+              className={`step-pill ${step === 3 ? "active" : ""}`}
+              disabled={!analysis}
+              onClick={() => analysis && setStep(3)}
+            >
+              3. Gap Questionnaire
+            </button>
+            <button
+              className={`step-pill ${step === 4 ? "active" : ""}`}
+              disabled={!tailorResult}
+              onClick={() => tailorResult && setStep(4)}
+            >
+              4. CV Preview &amp; ATS
+            </button>
+          </div>
+        </div>
+
+        {error && <div className="alert error">{error}</div>}
+        {notice && <div className="alert info">{notice}</div>}
+
+        {step === 1 && (
+          <MasterProfileStep
+            masterCV={masterCV}
+            sideCVs={sideCVs}
+            qaMemory={qaMemory}
+            maxSideCVs={health?.max_side_cvs ?? 3}
+            busy={busy}
+            onUpdateMasterCV={setMasterCV}
+            onSaveMasterCV={handleSaveMaster}
+            onImportFile={handleImportMaster}
+            onUploadSideCV={handleUploadSideCV}
+            onCreateSideCVText={handleCreateSideCVText}
+            onToggleSideCV={handleToggleSideCV}
+            onDeleteSideCV={handleDeleteSideCV}
+            onDeleteQAMemory={handleDeleteQA}
+            onNext={() => setStep(2)}
+          />
+        )}
+
+        {step === 2 && (
+          <JobInputStep
+            job={job}
+            languageMode={languageMode}
+            germanOptions={germanOptions}
+            activeSideCVCount={sideCVs.filter((s) => s.active).length}
+            busy={busy}
+            onChangeJob={setJob}
+            onChangeLanguageMode={setLanguageMode}
+            onChangeGermanOptions={setGermanOptions}
+            onBack={() => setStep(1)}
+            onAnalyze={handleAnalyze}
+          />
+        )}
+
+        {step === 3 && analysis && (
+          <QuestionnaireStep
+            analysis={analysis}
+            answers={answers}
+            saveToMemory={saveToMemory}
+            busy={busy}
+            onChangeAnswer={(qId, value) =>
+              setAnswers((prev) =>
+                prev.map((a) =>
+                  a.question_id === qId ? { ...a, answer: value } : a
+                )
+              )
+            }
+            onToggleSaveToMemory={setSaveToMemory}
+            onBack={() => setStep(2)}
+            onTailor={handleTailor}
+          />
+        )}
+
+        {step === 4 && tailorResult && (
+          <PreviewExportStep
+            result={tailorResult}
+            germanOptions={germanOptions}
+            busy={busy}
+            onBack={() => setStep(3)}
+            onOptimize={handleOptimizeATS}
+          />
+        )}
+      </main>
+
+      <SettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        session={session}
+        onChange={setSession}
+        health={health}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,251 @@
+import type {
+  AnalyzeResponse,
+  ApplicationRecord,
+  ApplicationSummary,
+  ATSOptimizeResponse,
+  ATSScoreReport,
+  ATSSuggestion,
+  GermanCVOptions,
+  HealthStatus,
+  LanguageMode,
+  MasterCV,
+  ParsedJobRequirements,
+  PastedJobInput,
+  ProfileBundle,
+  QuestionnaireAnswer,
+  SessionGeminiConfig,
+  SideCV,
+  SingleLanguage,
+  TailoredCV,
+  TailorResponse,
+} from "../types";
+
+function buildHeaders(
+  session: SessionGeminiConfig,
+  isJson = true
+): Record<string, string> {
+  const headers: Record<string, string> = {};
+  if (isJson) {
+    headers["Content-Type"] = "application/json";
+  }
+  if (session.apiKey.trim()) {
+    headers["X-Gemini-Api-Key"] = session.apiKey.trim();
+  }
+  if (session.model.trim()) {
+    headers["X-Gemini-Model"] = session.model.trim();
+  }
+  return headers;
+}
+
+async function handleJson<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    let detail = `Request failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = String(body.detail);
+    } catch {
+      // ignore parse error
+    }
+    throw new Error(detail);
+  }
+  return (await res.json()) as T;
+}
+
+export async function fetchHealth(): Promise<HealthStatus> {
+  return handleJson<HealthStatus>(await fetch("/api/health"));
+}
+
+export async function fetchProfile(): Promise<ProfileBundle> {
+  return handleJson<ProfileBundle>(await fetch("/api/profile"));
+}
+
+export async function saveMasterCV(cv: MasterCV): Promise<MasterCV> {
+  return handleJson<MasterCV>(
+    await fetch("/api/profile", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(cv),
+    })
+  );
+}
+
+export async function importMasterCVFile(
+  file: File,
+  session: SessionGeminiConfig
+): Promise<MasterCV> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("save", "true");
+  return handleJson<MasterCV>(
+    await fetch("/api/profile/import", {
+      method: "POST",
+      headers: buildHeaders(session, false),
+      body: form,
+    })
+  );
+}
+
+export async function uploadSideCVFile(
+  label: string,
+  file: File
+): Promise<SideCV> {
+  const form = new FormData();
+  form.append("label", label);
+  form.append("file", file);
+  return handleJson<SideCV>(
+    await fetch("/api/profile/side-cvs/upload", {
+      method: "POST",
+      body: form,
+    })
+  );
+}
+
+export async function createSideCVText(
+  label: string,
+  content: string
+): Promise<SideCV> {
+  return handleJson<SideCV>(
+    await fetch("/api/profile/side-cvs", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ label, content, source_type: "text", active: true }),
+    })
+  );
+}
+
+export async function toggleSideCV(
+  id: string,
+  active: boolean
+): Promise<SideCV> {
+  return handleJson<SideCV>(
+    await fetch(`/api/profile/side-cvs/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active }),
+    })
+  );
+}
+
+export async function deleteSideCV(id: string): Promise<void> {
+  await handleJson(await fetch(`/api/profile/side-cvs/${id}`, { method: "DELETE" }));
+}
+
+export async function deleteQAMemory(id: string): Promise<void> {
+  await handleJson(
+    await fetch(`/api/profile/qa-memory/${id}`, { method: "DELETE" })
+  );
+}
+
+export async function fetchApplications(): Promise<ApplicationSummary[]> {
+  return handleJson<ApplicationSummary[]>(await fetch("/api/applications"));
+}
+
+export async function fetchApplication(id: string): Promise<ApplicationRecord> {
+  return handleJson<ApplicationRecord>(await fetch(`/api/applications/${id}`));
+}
+
+export async function analyzeJob(
+  payload: {
+    job: PastedJobInput;
+    master_cv: MasterCV;
+    language_mode: LanguageMode;
+  },
+  session: SessionGeminiConfig
+): Promise<AnalyzeResponse> {
+  return handleJson<AnalyzeResponse>(
+    await fetch("/api/analyze", {
+      method: "POST",
+      headers: buildHeaders(session),
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function tailorCV(
+  payload: {
+    application_id: string;
+    job: PastedJobInput;
+    job_requirements: ParsedJobRequirements;
+    language_mode: LanguageMode;
+    master_cv: MasterCV;
+    answers: QuestionnaireAnswer[];
+    save_answers_to_memory: boolean;
+    baseline_ats_score: number;
+    german_options: GermanCVOptions;
+  },
+  session: SessionGeminiConfig
+): Promise<TailorResponse> {
+  return handleJson<TailorResponse>(
+    await fetch("/api/tailor", {
+      method: "POST",
+      headers: buildHeaders(session),
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function runATSCheck(
+  payload: {
+    application_id: string;
+    job_requirements: ParsedJobRequirements;
+    tailored_cv: TailoredCV;
+    baseline_score?: number | null;
+    german_options: GermanCVOptions;
+  },
+  session: SessionGeminiConfig
+): Promise<ATSScoreReport> {
+  return handleJson<ATSScoreReport>(
+    await fetch("/api/ats-check", {
+      method: "POST",
+      headers: buildHeaders(session),
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function optimizeATS(
+  payload: {
+    application_id: string;
+    job_requirements: ParsedJobRequirements;
+    master_cv: MasterCV;
+    tailored_cv: TailoredCV;
+    accepted_suggestion_ids: string[];
+    all_suggestions: ATSSuggestion[];
+    baseline_score?: number | null;
+    german_options: GermanCVOptions;
+  },
+  session: SessionGeminiConfig
+): Promise<ATSOptimizeResponse> {
+  return handleJson<ATSOptimizeResponse>(
+    await fetch("/api/ats-optimize", {
+      method: "POST",
+      headers: buildHeaders(session),
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function exportCVBlob(payload: {
+  application_id?: string;
+  tailored_cvs: Record<string, TailoredCV>;
+  german_options: GermanCVOptions;
+  format: "pdf" | "tex" | "zip";
+  language?: SingleLanguage;
+}): Promise<Blob> {
+  const res = await fetch("/api/export", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) {
+    let detail = `Export failed (${res.status})`;
+    try {
+      const body = await res.json();
+      if (body?.detail) detail = String(body.detail);
+    } catch {
+      // ignore
+    }
+    throw new Error(detail);
+  }
+  return await res.blob();
+}
