@@ -169,6 +169,14 @@ h4 {
   gap: 10px;
 }
 
+.brand-logo {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 14px rgba(99, 102, 241, 0.45);
+}
+
 .brand-mark {
   width: 34px;
   height: 34px;

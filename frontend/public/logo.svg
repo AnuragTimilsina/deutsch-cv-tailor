@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="36" y1="54" x2="72" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="100%" stop-color="#F59E0B"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rounded app badge -->
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="url(#bg)"/>
+  <rect x="5" y="5" width="118" height="118" rx="27" stroke="#FFFFFF" stroke-opacity="0.16" stroke-width="2"/>
+
+  <!-- Tailor shoulders & classic waistcoat -->
+  <path d="M22 108C22 86 35 74 54 74C73 74 86 86 86 108V114H22V108Z" fill="#0F172A"/>
+  <!-- Crisp white dress shirt V-neck -->
+  <path d="M44 74L54 92L64 74H44Z" fill="#F8FAFC"/>
+  <!-- Minimalist bow tie -->
+  <path d="M48 77L54 80.5L60 77V84L54 80.5L48 84V77Z" fill="#38BDF8"/>
+
+  <!-- Warm-gold tailor measuring tape draped around neck -->
+  <path d="M40 75V106" stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>
+  <path d="M68 75V99" stroke="url(#gold)" stroke-width="5.5" stroke-linecap="round"/>
+  <!-- Measuring tape tick marks -->
+  <path d="M38.5 83H41.5M38.5 90H41.5M38.5 97H41.5M66.5 83H69.5M66.5 90H69.5" stroke="#0F172A" stroke-width="1.6" stroke-linecap="round"/>
+
+  <!-- Tailor head -->
+  <circle cx="54" cy="46" r="17" fill="#FDE6D2"/>
+  <!-- Classic German tailor cap / neatly parted hair -->
+  <path d="M37 44C37 33 44.5 27 54 27C63.5 27 71 33 71 44C66 39 59 37 54 37C49 37 42 39 37 44Z" fill="#0F172A"/>
+  <!-- Minimalist spectacles -->
+  <circle cx="48" cy="47" r="4.2" stroke="#0F172A" stroke-width="2" fill="#FFFFFF" fill-opacity="0.45"/>
+  <circle cx="60" cy="47" r="4.2" stroke="#0F172A" stroke-width="2" fill="#FFFFFF" fill-opacity="0.45"/>
+  <path d="M52.2 47H55.8" stroke="#0F172A" stroke-width="2"/>
+  <!-- Distinguished minimalist mustache -->
+  <path d="M47 55.5C49.5 53.5 52 53.8 54 55C56 53.8 58.5 53.5 61 55.5" stroke="#0F172A" stroke-width="2.6" stroke-linecap="round"/>
+
+  <!-- Crisp white CV / Lebenslauf document held on the right -->
+  <g transform="translate(68 56)">
+    <rect x="0" y="0" width="42" height="54" rx="7" fill="#FFFFFF"/>
+    <rect x="0.75" y="0.75" width="40.5" height="52.5" rx="6.25" stroke="#CBD5E1" stroke-width="1.5"/>
+    <!-- Header accent line -->
+    <rect x="7" y="9" width="16" height="4" rx="2" fill="#4F46E5"/>
+    <!-- Subtle German-flag-inspired micro accent dot / ATS check -->
+    <circle cx="32" cy="11" r="4.5" fill="#10B981"/>
+    <path d="M30 11L31.4 12.4L34.2 9.6" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+    <!-- Clean CV text lines -->
+    <rect x="7" y="19" width="28" height="3" rx="1.5" fill="#94A3B8"/>
+    <rect x="7" y="26" width="22" height="3" rx="1.5" fill="#CBD5E1"/>
+    <rect x="7" y="34" width="28" height="3" rx="1.5" fill="#94A3B8"/>
+    <rect x="7" y="41" width="20" height="3" rx="1.5" fill="#CBD5E1"/>
+  </g>
+
+  <!-- Minimalist hand holding the CV -->
+  <circle cx="71" cy="88" r="5.5" fill="#FDE6D2" stroke="#0F172A" stroke-width="1.5"/>
+</svg>

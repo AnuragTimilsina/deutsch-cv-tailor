@@ -7,7 +7,6 @@ import {
   PinOff,
   Plus,
   Settings,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -66,9 +65,11 @@ export const HistorySidebar: React.FC<Props> = ({
     <aside className="sidebar">
       <div className="brand">
         <div className="brand-top">
-          <span className="brand-mark">
-            <Sparkles size={16} />
-          </span>
+          <img
+            src="/logo.svg"
+            alt="Deutsch CV Tailor logo"
+            className="brand-logo"
+          />
           <h1>Deutsch CV Tailor</h1>
         </div>
         <span>AI German &amp; English ATS Studio</span>
