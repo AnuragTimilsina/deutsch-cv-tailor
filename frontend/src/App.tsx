@@ -116,6 +116,7 @@ export default function App() {
   const [answers, setAnswers] = useState<QuestionnaireAnswer[]>([]);
   const [saveToMemory, setSaveToMemory] = useState(true);
   const [tailorResult, setTailorResult] = useState<TailorResponse | null>(null);
+  const [optimizationRevision, setOptimizationRevision] = useState(0);
 
   const [importProgress, setImportProgress] =
     useState<ImportProgressState | null>(null);
@@ -497,8 +498,9 @@ export default function App() {
           },
         });
         await refreshProfileAndApps();
+        setOptimizationRevision((r) => r + 1);
         setNotice(
-          `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%`
+          `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%. Updated LaTeX preview is ready below.`
         );
       }
     );
@@ -691,6 +693,7 @@ export default function App() {
             result={tailorResult}
             germanOptions={germanOptions}
             busy={busy}
+            optimizationRevision={optimizationRevision}
             onBack={() => setStep(3)}
             onOptimize={handleOptimizeATS}
           />

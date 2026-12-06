@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { exportCVBlob } from "../api/client";
 import type {
   ATSScoreReport,
@@ -12,6 +12,7 @@ interface Props {
   result: TailorResponse;
   germanOptions: GermanCVOptions;
   busy: boolean;
+  optimizationRevision: number;
   onBack: () => void;
   onOptimize: (lang: SingleLanguage, acceptedIds: string[]) => void;
 }
@@ -20,6 +21,7 @@ export const PreviewExportStep: React.FC<Props> = ({
   result,
   germanOptions,
   busy,
+  optimizationRevision,
   onBack,
   onOptimize,
 }) => {
@@ -31,6 +33,7 @@ export const PreviewExportStep: React.FC<Props> = ({
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const previewCardRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!availableLangs.includes(activeLang) && availableLangs.length > 0) {
@@ -43,6 +46,21 @@ export const PreviewExportStep: React.FC<Props> = ({
       if (pdfUrl) URL.revokeObjectURL(pdfUrl);
     };
   }, [pdfUrl]);
+
+  // After ATS optimization completes, jump straight to the updated LaTeX preview and clear stale PDF
+  useEffect(() => {
+    if (optimizationRevision > 0) {
+      setViewMode("latex");
+      setPdfUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return null;
+      });
+      previewCardRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "start",
+      });
+    }
+  }, [optimizationRevision]);
 
   const currentCV = result.tailored_cvs[activeLang];
   const currentTex = result.latex_sources[activeLang] || "";
@@ -105,7 +123,7 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   return (
     <div>
-      <div className="card">
+      <div className="card" ref={previewCardRef}>
         <div className="row-between" style={{ marginBottom: 12 }}>
           <div>
             <h2 style={{ marginBottom: 4 }}>

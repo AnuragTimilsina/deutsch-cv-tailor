@@ -336,6 +336,13 @@ def optimize_cv_for_ats(
         gemini=gemini,
     )
 
+    # Filter out suggestions whose keywords the user already just accepted & applied
+    applied_keywords = {s.keyword.strip().lower() for s in accepted_suggestions if s.keyword.strip()}
+    if applied_keywords:
+        report.suggestions = [
+            s for s in report.suggestions if s.keyword.strip().lower() not in applied_keywords
+        ]
+
     return (
         ATSOptimizeResponse(
             tailored_cv=optimized,
