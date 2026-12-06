@@ -253,10 +253,14 @@ h4 {
   box-shadow: 0 0 8px rgba(245, 158, 11, 0.6);
 }
 
+.history-item-wrap {
+  position: relative;
+}
+
 .history-item {
   width: 100%;
   text-align: left;
-  padding: 11px 12px;
+  padding: 10px 34px 10px 12px;
   border-radius: 11px;
   border: 1px solid var(--sidebar-border);
   background: var(--sidebar-surface);
@@ -268,12 +272,91 @@ h4 {
 .history-item:hover {
   background: rgba(255, 255, 255, 0.09);
   border-color: rgba(129, 140, 248, 0.4);
-  transform: translateX(2px);
 }
 
 .history-item.active {
   background: rgba(79, 70, 229, 0.22);
   border-color: rgba(129, 140, 248, 0.65);
+}
+
+.history-menu-btn {
+  position: absolute;
+  top: 8px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  border: none;
+  background: transparent;
+  color: var(--sidebar-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.history-item-wrap:hover .history-menu-btn,
+.history-item-wrap.menu-open .history-menu-btn,
+.history-menu-btn:focus-visible {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .history-menu-btn {
+    opacity: 1;
+  }
+}
+
+.history-menu-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.history-popover {
+  position: absolute;
+  top: 36px;
+  right: 6px;
+  z-index: 30;
+  min-width: 148px;
+  background: #131c31;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  border-radius: 10px;
+  padding: 5px;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.history-popover-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sidebar-text);
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.history-popover-item:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.history-popover-item.danger {
+  color: #fca5a5;
+}
+
+.history-popover-item.danger:hover {
+  background: rgba(220, 38, 38, 0.2);
+  color: #fecaca;
 }
 
 /* Main Workspace */

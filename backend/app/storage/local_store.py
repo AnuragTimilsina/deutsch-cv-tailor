@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -209,7 +210,11 @@ class LocalStore:
                     ApplicationSummary(
                         application_id=rec.application_id,
                         company=rec.job.company or rec.job_requirements.company,
-                        role_title=rec.job.role_title or rec.job_requirements.role_title,
+                        role_title=rec.custom_title
+                        or rec.job.role_title
+                        or rec.job_requirements.role_title,
+                        custom_title=rec.custom_title,
+                        pinned=rec.pinned,
                         language_mode=rec.language_mode,
                         baseline_ats_score=rec.baseline_ats_score,
                         latest_ats_scores={
@@ -220,5 +225,25 @@ class LocalStore:
                 )
             except Exception:
                 continue
-        summaries.sort(key=lambda s: s.updated_at, reverse=True)
+        summaries.sort(key=lambda s: (s.pinned, s.updated_at), reverse=True)
         return summaries
+
+    def update_application_meta(
+        self,
+        application_id: str,
+        *,
+        custom_title: Optional[str] = None,
+        pinned: Optional[bool] = None,
+    ) -> ApplicationRecord:
+        rec = self.get_application(application_id)
+        if custom_title is not None:
+            rec.custom_title = custom_title.strip()
+        if pinned is not None:
+            rec.pinned = pinned
+        return self.save_application(rec)
+
+    def delete_application(self, application_id: str) -> None:
+        app_dir = self._app_dir(application_id)
+        if not app_dir.exists():
+            raise KeyError(f"Application not found: {application_id}")
+        shutil.rmtree(app_dir)

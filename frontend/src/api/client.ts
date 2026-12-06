@@ -177,6 +177,25 @@ export async function fetchApplication(id: string): Promise<ApplicationRecord> {
   return handleJson<ApplicationRecord>(await fetch(`/api/applications/${id}`));
 }
 
+export async function patchApplication(
+  id: string,
+  payload: { custom_title?: string; pinned?: boolean }
+): Promise<ApplicationRecord> {
+  return handleJson<ApplicationRecord>(
+    await fetch(`/api/applications/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
+}
+
+export async function deleteApplication(id: string): Promise<void> {
+  await handleJson(
+    await fetch(`/api/applications/${id}`, { method: "DELETE" })
+  );
+}
+
 export async function analyzeJob(
   payload: {
     job: PastedJobInput;

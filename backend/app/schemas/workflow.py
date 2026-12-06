@@ -102,6 +102,8 @@ class ApplicationSummary(BaseModel):
     application_id: str
     company: str = ""
     role_title: str = ""
+    custom_title: str = ""
+    pinned: bool = False
     language_mode: LanguageMode = LanguageMode.BOTH
     baseline_ats_score: Optional[int] = None
     latest_ats_scores: dict[str, int] = Field(default_factory=dict)
@@ -110,10 +112,17 @@ class ApplicationSummary(BaseModel):
     )
 
 
+class ApplicationPatchRequest(BaseModel):
+    custom_title: Optional[str] = None
+    pinned: Optional[bool] = None
+
+
 class ApplicationRecord(BaseModel):
     application_id: str
     job: PastedJobInput
     job_requirements: ParsedJobRequirements
+    custom_title: str = ""
+    pinned: bool = False
     language_mode: LanguageMode = LanguageMode.BOTH
     baseline_ats_score: Optional[int] = None
     questions: list[QuestionnaireQuestion] = Field(default_factory=list)

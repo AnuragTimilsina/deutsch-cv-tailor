@@ -4,6 +4,7 @@ import {
   analyzeJob,
   clearLogs,
   createSideCVText,
+  deleteApplication,
   deleteQAMemory,
   deleteSideCV,
   fetchApplication,
@@ -13,6 +14,7 @@ import {
   fetchProfile,
   importMasterCVFile,
   optimizeATS,
+  patchApplication,
   saveMasterCV,
   tailorCV,
   toggleSideCV,
@@ -536,6 +538,33 @@ export default function App() {
       }
     });
 
+  const handlePinApplication = (appId: string, pinned: boolean) =>
+    wrap(async () => {
+      await patchApplication(appId, { pinned });
+      await refreshProfileAndApps();
+    });
+
+  const handleRenameApplication = (appId: string, title: string) =>
+    wrap(async () => {
+      await patchApplication(appId, { custom_title: title });
+      await refreshProfileAndApps();
+    });
+
+  const handleDeleteApplication = (appId: string) =>
+    wrap(async () => {
+      await deleteApplication(appId);
+      const activeId =
+        tailorResult?.application_id || analysis?.application_id;
+      if (activeId === appId) {
+        setAnalysis(null);
+        setAnswers([]);
+        setTailorResult(null);
+        setStep(2);
+      }
+      await refreshProfileAndApps();
+      setNotice("Application removed from history.");
+    });
+
   const handleNewApplication = () => {
     setJob({ description: "", role_title: "", company: "", source_url: "" });
     setAnalysis(null);
@@ -552,6 +581,9 @@ export default function App() {
         applications={applications}
         activeAppId={tailorResult?.application_id || analysis?.application_id || null}
         onSelectApplication={handleLoadApplication}
+        onPinApplication={handlePinApplication}
+        onRenameApplication={handleRenameApplication}
+        onDeleteApplication={handleDeleteApplication}
         onNewApplication={handleNewApplication}
         onOpenSettings={() => setSettingsOpen(true)}
         health={health}

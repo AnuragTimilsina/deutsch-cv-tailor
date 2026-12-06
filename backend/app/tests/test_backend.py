@@ -380,6 +380,18 @@ def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
         assert apps_list.status_code == 200
         assert len(apps_list.json()) == 1
 
+        patch_resp = client.patch(
+            f"/api/applications/{a_data['application_id']}",
+            json={"custom_title": "Pinned AI Role", "pinned": True},
+        )
+        assert patch_resp.status_code == 200
+        assert patch_resp.json()["pinned"] is True
+        assert patch_resp.json()["custom_title"] == "Pinned AI Role"
+
+        del_resp = client.delete(f"/api/applications/{a_data['application_id']}")
+        assert del_resp.status_code == 200
+        assert client.get("/api/applications").json() == []
+
         logs_resp = client.get("/api/logs")
         assert logs_resp.status_code == 200
         assert isinstance(logs_resp.json(), list)

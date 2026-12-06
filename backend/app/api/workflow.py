@@ -14,6 +14,7 @@ from app.schemas.ats import ATSScoreReport
 from app.schemas.workflow import (
     AnalyzeRequest,
     AnalyzeResponse,
+    ApplicationPatchRequest,
     ApplicationRecord,
     ApplicationSummary,
     CompileLatexRequest,
@@ -44,6 +45,34 @@ def get_application(
 ) -> ApplicationRecord:
     try:
         return store.get_application(application_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/applications/{application_id}", response_model=ApplicationRecord)
+def patch_application(
+    application_id: str,
+    payload: ApplicationPatchRequest,
+    store: LocalStore = Depends(get_store),
+) -> ApplicationRecord:
+    try:
+        return store.update_application_meta(
+            application_id,
+            custom_title=payload.custom_title,
+            pinned=payload.pinned,
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.delete("/applications/{application_id}")
+def delete_application(
+    application_id: str,
+    store: LocalStore = Depends(get_store),
+) -> dict[str, str]:
+    try:
+        store.delete_application(application_id)
+        return {"status": "deleted", "id": application_id}
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

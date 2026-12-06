@@ -1,11 +1,25 @@
-import React from "react";
-import { Plus, Settings, Sparkles } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  Check,
+  MoreVertical,
+  Pencil,
+  Pin,
+  PinOff,
+  Plus,
+  Settings,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { ApplicationSummary, HealthStatus } from "../types";
 
 interface Props {
   applications: ApplicationSummary[];
   activeAppId: string | null;
   onSelectApplication: (id: string) => void;
+  onPinApplication: (id: string, pinned: boolean) => void;
+  onRenameApplication: (id: string, title: string) => void;
+  onDeleteApplication: (id: string) => void;
   onNewApplication: () => void;
   onOpenSettings: () => void;
   health: HealthStatus | null;
@@ -15,10 +29,39 @@ export const HistorySidebar: React.FC<Props> = ({
   applications,
   activeAppId,
   onSelectApplication,
+  onPinApplication,
+  onRenameApplication,
+  onDeleteApplication,
   onNewApplication,
   onOpenSettings,
   health,
 }) => {
+  const [openMenuId, setOpenMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+
+  useEffect(() => {
+    const closeMenu = () => setOpenMenuId(null);
+    if (openMenuId) {
+      window.addEventListener("click", closeMenu);
+      return () => window.removeEventListener("click", closeMenu);
+    }
+  }, [openMenuId]);
+
+  const startRename = (app: ApplicationSummary) => {
+    setOpenMenuId(null);
+    setRenamingId(app.application_id);
+    setRenameDraft(app.role_title || "");
+  };
+
+  const commitRename = (id: string) => {
+    const trimmed = renameDraft.trim();
+    if (trimmed) {
+      onRenameApplication(id, trimmed);
+    }
+    setRenamingId(null);
+  };
+
   return (
     <aside className="sidebar">
       <div className="brand">
@@ -60,24 +103,149 @@ export const HistorySidebar: React.FC<Props> = ({
               .map(([k, v]) => `${k.toUpperCase()} ${v}%`)
               .join(" · ");
             const isActive = activeAppId === app.application_id;
+            const isMenuOpen = openMenuId === app.application_id;
+            const isRenaming = renamingId === app.application_id;
+
+            if (isRenaming) {
+              return (
+                <div
+                  key={app.application_id}
+                  className="history-item active"
+                  style={{ padding: "8px 10px" }}
+                >
+                  <input
+                    type="text"
+                    autoFocus
+                    value={renameDraft}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") commitRename(app.application_id);
+                      if (e.key === "Escape") setRenamingId(null);
+                    }}
+                    style={{
+                      padding: "5px 8px",
+                      fontSize: "0.82rem",
+                      marginBottom: 6,
+                    }}
+                  />
+                  <div className="row" style={{ gap: 6 }}>
+                    <button
+                      className="btn primary"
+                      style={{ padding: "4px 8px", fontSize: "0.74rem" }}
+                      onClick={() => commitRename(app.application_id)}
+                    >
+                      <Check size={12} />
+                      Save
+                    </button>
+                    <button
+                      className="btn"
+                      style={{ padding: "4px 8px", fontSize: "0.74rem" }}
+                      onClick={() => setRenamingId(null)}
+                    >
+                      <X size={12} />
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              );
+            }
+
             return (
-              <button
+              <div
                 key={app.application_id}
-                className={`history-item ${isActive ? "active" : ""}`}
-                onClick={() => onSelectApplication(app.application_id)}
+                className={`history-item-wrap ${isMenuOpen ? "menu-open" : ""}`}
               >
-                <div style={{ fontWeight: 600, fontSize: "0.86rem" }}>
-                  {app.role_title || "Untitled Role"}
-                </div>
-                <div className="muted" style={{ fontSize: "0.75rem" }}>
-                  {app.company || "Company"} · {app.language_mode.toUpperCase()}
-                </div>
-                {scores && (
-                  <div style={{ marginTop: 5 }}>
-                    <span className="badge matched">{scores}</span>
+                <button
+                  className={`history-item ${isActive ? "active" : ""}`}
+                  onClick={() => onSelectApplication(app.application_id)}
+                >
+                  <div
+                    style={{
+                      fontWeight: 600,
+                      fontSize: "0.85rem",
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 5,
+                    }}
+                  >
+                    {app.pinned && (
+                      <Pin
+                        size={12}
+                        color="#818cf8"
+                        style={{ flexShrink: 0 }}
+                      />
+                    )}
+                    <span
+                      style={{
+                        overflow: "hidden",
+                        textOverflow: "ellipsis",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {app.role_title || "Untitled Role"}
+                    </span>
+                  </div>
+                  <div className="muted" style={{ fontSize: "0.74rem" }}>
+                    {app.company || "Company"} ·{" "}
+                    {app.language_mode.toUpperCase()}
+                  </div>
+                  {scores && (
+                    <div style={{ marginTop: 5 }}>
+                      <span className="badge matched">{scores}</span>
+                    </div>
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="history-menu-btn"
+                  aria-label="Application actions"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setOpenMenuId(isMenuOpen ? null : app.application_id);
+                  }}
+                >
+                  <MoreVertical size={15} />
+                </button>
+
+                {isMenuOpen && (
+                  <div
+                    className="history-popover"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      className="history-popover-item"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onPinApplication(app.application_id, !app.pinned);
+                      }}
+                    >
+                      {app.pinned ? <PinOff size={14} /> : <Pin size={14} />}
+                      {app.pinned ? "Unpin" : "Pin"}
+                    </button>
+                    <button
+                      type="button"
+                      className="history-popover-item"
+                      onClick={() => startRename(app)}
+                    >
+                      <Pencil size={14} />
+                      Rename
+                    </button>
+                    <button
+                      type="button"
+                      className="history-popover-item danger"
+                      onClick={() => {
+                        setOpenMenuId(null);
+                        onDeleteApplication(app.application_id);
+                      }}
+                    >
+                      <Trash2 size={14} />
+                      Delete
+                    </button>
                   </div>
                 )}
-              </button>
+              </div>
             );
           })
         )}

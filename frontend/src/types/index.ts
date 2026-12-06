@@ -234,6 +234,8 @@ export interface ApplicationSummary {
   application_id: string;
   company: string;
   role_title: string;
+  custom_title?: string;
+  pinned?: boolean;
   language_mode: LanguageMode;
   baseline_ats_score?: number | null;
   latest_ats_scores: Record<string, number>;
