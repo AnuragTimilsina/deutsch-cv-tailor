@@ -27,7 +27,7 @@ from app.schemas.workflow import ApplicationRecord, QuestionnaireAnswer
 from app.services.ats_scorer import optimize_cv_for_ats, run_ats_check
 from app.services.cv_importer import (
     extract_text_from_upload,
-    import_master_cv_from_text,
+    import_master_cv_from_upload,
 )
 from app.services.cv_tailor import tailor_cv_for_languages
 from app.services.gap_analyzer import analyze_job_and_gaps
@@ -69,16 +69,17 @@ def cmd_status(_args: argparse.Namespace) -> None:
 def cmd_import_master(args: argparse.Namespace) -> None:
     store, gemini = _get_runtime(args.model)
     path = Path(args.file).expanduser().resolve()
-    raw_text, _ = extract_text_from_upload(path.name, path.read_bytes())
-    parsed = import_master_cv_from_text(raw_text, gemini)
+    parsed = import_master_cv_from_upload(path.name, path.read_bytes(), gemini)
     store.save_master_cv(parsed)
     print(f"Imported and saved Master CV from {path.name} -> {store.master_profile_path}")
 
 
 def cmd_add_side_cv(args: argparse.Namespace) -> None:
-    store, _ = _get_runtime()
+    store, gemini = _get_runtime()
     path = Path(args.file).expanduser().resolve()
-    raw_text, source_type = extract_text_from_upload(path.name, path.read_bytes())
+    raw_text, source_type = extract_text_from_upload(
+        path.name, path.read_bytes(), gemini=gemini
+    )
     side = store.add_side_cv(
         SideCVCreate(
             label=args.label,

@@ -157,6 +157,54 @@ class FakeGeminiService:
         raise AssertionError(f"Unexpected response_model: {response_model}")
 
 
+    def generate_structured_from_pdf(
+        self, *, system_instruction, prompt, pdf_bytes, response_model, temperature=0.1
+    ):
+        assert pdf_bytes.startswith(b"%PDF-")
+        return _sample_cv()
+
+    def extract_text_from_pdf(self, pdf_bytes: bytes) -> str:
+        assert pdf_bytes.startswith(b"%PDF-")
+        return "Max Müller — Scanned Side CV with PyTorch, FastAPI, Docker, Kubernetes."
+
+
+def test_import_any_pdf_including_scanned_and_tex(tmp_path: Path) -> None:
+    store = LocalStore(data_dir=tmp_path, max_side_cvs=3)
+    app.dependency_overrides[get_store] = lambda: store
+    app.dependency_overrides[get_gemini_service] = lambda: FakeGeminiService()
+
+    try:
+        client = TestClient(app)
+        # Simulated scanned/image-only PDF where pypdf extracts no text
+        scanned_pdf = b"%PDF-1.4\n%binary-image-only-stream\n%%EOF"
+        resp = client.post(
+            "/api/profile/import",
+            files={"file": ("scanned_cv.pdf", scanned_pdf, "application/pdf")},
+            data={"save": "true"},
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["contact"]["full_name"] == "Max Müller"
+
+        # Scanned PDF uploaded as a Side CV falls back to Gemini visual extraction
+        side_resp = client.post(
+            "/api/profile/side-cvs/upload",
+            files={"file": ("canva_side.pdf", scanned_pdf, "application/pdf")},
+            data={"label": "Canva Research CV"},
+        )
+        assert side_resp.status_code == 200, side_resp.text
+        assert "PyTorch" in side_resp.json()["content"]
+
+        # .tex file import
+        tex_resp = client.post(
+            "/api/profile/import",
+            files={"file": ("cv.tex", b"\\section{Experience} FastAPI", "application/x-tex")},
+            data={"save": "true"},
+        )
+        assert tex_resp.status_code == 200, tex_resp.text
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_local_store_side_cvs_limit_and_qa_memory(tmp_path: Path) -> None:
     store = LocalStore(data_dir=tmp_path, max_side_cvs=3)
     s1 = store.add_side_cv(SideCVCreate(label="Research CV", content="PyTorch and NLP thesis"))

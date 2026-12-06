@@ -9,7 +9,7 @@ from app.api.profile import router as profile_router
 from app.api.workflow import router as workflow_router
 from app.config import get_settings
 from app.renderers.latex_renderer import find_latex_compiler
-from app.services.gemini_client import GeminiConfigurationError
+from app.services.gemini_client import GeminiAPIError, GeminiConfigurationError
 
 settings = get_settings()
 
@@ -33,6 +33,13 @@ async def gemini_config_error_handler(
     _request: Request, exc: GeminiConfigurationError
 ) -> JSONResponse:
     return JSONResponse(status_code=400, content={"detail": str(exc)})
+
+
+@app.exception_handler(GeminiAPIError)
+async def gemini_api_error_handler(
+    _request: Request, exc: GeminiAPIError
+) -> JSONResponse:
+    return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
 @app.get("/api/health", tags=["health"])

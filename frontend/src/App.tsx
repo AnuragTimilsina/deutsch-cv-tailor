@@ -169,7 +169,7 @@ export default function App() {
 
   const handleUploadSideCV = (label: string, file: File) =>
     wrap(async () => {
-      await uploadSideCVFile(label, file);
+      await uploadSideCVFile(label, file, session);
       await refreshProfileAndApps();
       setNotice(`Added Side CV "${label}".`);
     });

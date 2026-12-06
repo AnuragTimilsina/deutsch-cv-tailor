@@ -87,7 +87,8 @@ export async function importMasterCVFile(
 
 export async function uploadSideCVFile(
   label: string,
-  file: File
+  file: File,
+  session: SessionGeminiConfig
 ): Promise<SideCV> {
   const form = new FormData();
   form.append("label", label);
@@ -95,6 +96,7 @@ export async function uploadSideCVFile(
   return handleJson<SideCV>(
     await fetch("/api/profile/side-cvs/upload", {
       method: "POST",
+      headers: buildHeaders(session, false),
       body: form,
     })
   );

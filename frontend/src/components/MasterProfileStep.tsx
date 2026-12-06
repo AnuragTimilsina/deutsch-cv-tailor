@@ -79,11 +79,11 @@ export const MasterProfileStep: React.FC<Props> = ({
             </span>
           </div>
           <div className="row">
-            <label className="btn" style={{ cursor: "pointer" }}>
-              Import PDF / .tex
+            <label className="btn" style={{ cursor: busy ? "wait" : "pointer" }}>
+              {busy ? "Importing CV..." : "Import PDF / .tex"}
               <input
                 type="file"
-                accept=".pdf,.tex,.txt,.md"
+                accept=".pdf,.tex,.txt,.md,application/pdf"
                 style={{ display: "none" }}
                 disabled={busy}
                 onChange={(e) => {

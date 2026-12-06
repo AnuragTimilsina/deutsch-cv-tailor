@@ -7,7 +7,7 @@ from app.schemas.cv import MasterCV, SideCV, SideCVCreate, SideCVToggle
 from app.schemas.workflow import ProfileBundle
 from app.services.cv_importer import (
     extract_text_from_upload,
-    import_master_cv_from_text,
+    import_master_cv_from_upload,
 )
 from app.services.gemini_client import GeminiService
 from app.storage.local_store import LocalStore
@@ -37,11 +37,12 @@ async def import_master_cv(
 ) -> MasterCV:
     content = await file.read()
     try:
-        raw_text, _ = extract_text_from_upload(file.filename or "cv.txt", content)
+        parsed = import_master_cv_from_upload(
+            file.filename or "cv.pdf", content, gemini
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    parsed = import_master_cv_from_text(raw_text, gemini)
     if save:
         store.save_master_cv(parsed)
     return parsed
@@ -68,11 +69,12 @@ async def upload_side_cv(
     label: str = Form(...),
     file: UploadFile = File(...),
     store: LocalStore = Depends(get_store),
+    gemini: GeminiService = Depends(get_gemini_service),
 ) -> SideCV:
     content = await file.read()
     try:
         raw_text, source_type = extract_text_from_upload(
-            file.filename or "side_cv.txt", content
+            file.filename or "side_cv.pdf", content, gemini=gemini
         )
         return store.add_side_cv(
             SideCVCreate(
