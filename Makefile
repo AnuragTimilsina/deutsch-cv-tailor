@@ -4,9 +4,9 @@ PIP := $(VENV)/bin/pip
 PYTEST := $(VENV)/bin/pytest
 UVICORN := $(VENV)/bin/uvicorn
 
-.PHONY: setup setup-venv setup-latex setup-frontend dev-backend dev-frontend test build status
+.PHONY: setup setup-venv setup-latex setup-frontend start dev dev-backend dev-frontend test build status
 
-setup: setup-venv setup-latex setup-frontend
+setup: setup-venv setup-latex setup-frontend build
 
 setup-venv:
 	@if [ ! -d "$(VENV)" ]; then python3 -m venv "$(VENV)"; fi
@@ -17,6 +17,14 @@ setup-latex:
 
 setup-frontend:
 	cd frontend && npm install
+
+# Single-command production-style launcher (serves React + FastAPI at http://127.0.0.1:8000)
+start:
+	./scripts/start.sh
+
+# Single-terminal hot-reload dev launcher (FastAPI :8000 + Vite :5173)
+dev:
+	./scripts/dev.sh
 
 dev-backend:
 	cd backend && ../$(UVICORN) app.main:app --reload --port 8000

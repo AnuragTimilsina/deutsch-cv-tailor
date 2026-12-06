@@ -1,13 +1,16 @@
 from __future__ import annotations
 
-from fastapi import FastAPI, Request
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.api.ats import router as ats_router
 from app.api.profile import router as profile_router
 from app.api.workflow import router as workflow_router
-from app.config import get_settings
+from app.config import REPO_ROOT, get_settings
 from app.renderers.latex_renderer import find_latex_compiler
 from app.renderers.template_registry import list_templates
 from app.services.activity_log import ActivityLogEntry, activity_log
@@ -78,3 +81,32 @@ def health() -> dict[str, object]:
 app.include_router(profile_router)
 app.include_router(workflow_router)
 app.include_router(ats_router)
+
+# Single-server mode: serve the built React frontend (frontend/dist) directly from FastAPI
+FRONTEND_DIST = REPO_ROOT / "frontend" / "dist"
+if (FRONTEND_DIST / "assets").is_dir():
+    app.mount(
+        "/assets",
+        StaticFiles(directory=str(FRONTEND_DIST / "assets")),
+        name="frontend-assets",
+    )
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+def serve_spa(full_path: str) -> FileResponse:
+    if full_path.startswith("api/") or full_path == "api":
+        raise HTTPException(status_code=404, detail="API route not found")
+    index_file = FRONTEND_DIST / "index.html"
+    if not index_file.is_file():
+        raise HTTPException(
+            status_code=404,
+            detail="Frontend build not found. Run 'make build' or use 'make dev' for Vite dev mode.",
+        )
+    candidate = (FRONTEND_DIST / full_path).resolve()
+    if (
+        full_path
+        and candidate.is_file()
+        and FRONTEND_DIST.resolve() in candidate.parents
+    ):
+        return FileResponse(str(candidate))
+    return FileResponse(str(index_file))

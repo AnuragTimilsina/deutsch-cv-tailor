@@ -79,21 +79,21 @@ GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 > **Tip:** You can also skip editing `.env` and enter your key per browser session in the **Settings & API Key** modal in the UI. `gemini-3.5-flash-lite` works on Free Tier out of the box and automatically serves as a fast fallback if a Paid-tier model hits rate limits.
 
-### 4. Start the Backend & Frontend Servers
+### 4. Start the App (One Command)
 
-Open two terminals in the `deutsch-cv-tailor` folder:
-
-**Terminal 1 — FastAPI Backend (`http://127.0.0.1:8000`):**
+**Option A — End Users (Single Server, Recommended):**
 ```bash
-make dev-backend
+make start
 ```
+Builds the React app (if needed) and serves both the UI and FastAPI API together at **[http://127.0.0.1:8000](http://127.0.0.1:8000)**.
 
-**Terminal 2 — React Frontend (`http://localhost:5173`):**
+**Option B — Contributors (Hot-Reload Dev Mode):**
 ```bash
-make dev-frontend
+make dev
 ```
+Starts both FastAPI (`http://127.0.0.1:8000`) and Vite (`http://localhost:5173`) in one terminal, and cleanly stops both on `Ctrl+C`. Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 
-Then open **[http://localhost:5173](http://localhost:5173)** in your browser!
+*(Or run them separately with `make dev-backend` and `make dev-frontend`.)*
 
 ### 5. Try With Demo Data (Optional)
 Don't want to upload your own CV yet? Use the anonymized demo files in [`examples/`](./examples/):
