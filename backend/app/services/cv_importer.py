@@ -113,13 +113,20 @@ def import_master_cv_from_upload(
 ) -> MasterCV:
     """Import any CV upload (.pdf, .tex, .txt, .md) into MasterCV.
 
-    For PDFs, sends the raw PDF directly to Gemini's native multimodal document reader
-    so scanned, Canva/Figma, multi-column, and custom-font PDFs all parse accurately.
+    Hybrid PDF strategy:
+    - For digital/LaTeX/Word PDFs where pypdf extracts clean text (>= 150 chars),
+      parses the extracted text directly (2-4s, high accuracy).
+    - For scanned, image-only, Canva/Figma, or encrypted-text PDFs (< 150 chars),
+      sends the raw PDF bytes to Gemini's native multimodal document reader.
     """
     if not content_bytes:
         raise ValueError("Uploaded file is empty.")
 
     if is_pdf_upload(filename, content_bytes):
+        extracted = extract_text_from_pdf_bytes(content_bytes)
+        if len(extracted) >= 150:
+            return import_master_cv_from_text(extracted, gemini)
+
         prompt = (
             "Parse the attached PDF CV completely into the structured MasterCV JSON schema. "
             "Read every page, column, header, sidebar, contact link, experience bullet, education entry, "

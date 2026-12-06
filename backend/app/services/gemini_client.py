@@ -10,6 +10,11 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 
+FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-4-hydrogen",
+]
+
 
 class GeminiConfigurationError(RuntimeError):
     """Raised when GEMINI_API_KEY is missing."""
@@ -32,7 +37,6 @@ def _parse_pydantic_response(raw_text: str, response_model: type[T]) -> T:
     try:
         return response_model.model_validate_json(cleaned)
     except Exception:
-        # Try extracting first JSON object if model wrapped it with prose
         match = re.search(r"\{.*\}", cleaned, flags=re.DOTALL)
         if match:
             cleaned = match.group(0)
@@ -40,39 +44,70 @@ def _parse_pydantic_response(raw_text: str, response_model: type[T]) -> T:
         return response_model.model_validate(parsed)
 
 
+def _is_model_unavailable_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return any(
+        token in msg
+        for token in (
+            "429",
+            "503",
+            "404",
+            "rate limit",
+            "quota",
+            "service_unavailable",
+            "high demand",
+            "no longer available",
+            "not found",
+        )
+    )
+
+
 class GeminiService:
-    """Thin wrapper over the google-genai Interactions API with structured & multimodal PDF support."""
+    """Thin wrapper over the google-genai Interactions API with fast fail-over & multimodal PDF support."""
 
     def __init__(
         self,
         api_key: Optional[str],
-        model: str = "gemini-4-hydrogen",
+        model: str = "gemini-3.5-flash-lite",
     ) -> None:
         self.api_key = (api_key or "").strip() or None
-        self.model = (model or "gemini-4-hydrogen").strip()
+        self.model = (model or "gemini-3.5-flash-lite").strip()
+        self.last_model_used: Optional[str] = None
 
     def _get_client(self) -> genai.Client:
         if not self.api_key:
             raise GeminiConfigurationError(
                 "GEMINI_API_KEY is not configured. Set it in backend/.env or provide it in the Settings modal."
             )
-        return genai.Client(api_key=self.api_key)
+        # Single attempt per call so 429/503 fail fast and trigger our model fallback instead of hanging 60s+
+        return genai.Client(
+            api_key=self.api_key,
+            http_options={"retry_options": {"attempts": 1}},
+        )
 
-    def _call_structured(
+    def _candidate_models(self) -> list[str]:
+        ordered = [self.model] + FALLBACK_MODELS
+        deduped: list[str] = []
+        for m in ordered:
+            if m and m not in deduped:
+                deduped.append(m)
+        return deduped
+
+    def _call_structured_for_model(
         self,
         *,
+        client: genai.Client,
+        model: str,
         system_instruction: str,
         interaction_input: Any,
         response_model: type[T],
-        temperature: float = 0.2,
-        timeout: float = 60.0,
+        temperature: float,
+        timeout: float,
     ) -> T:
-        client = self._get_client()
         schema = response_model.model_json_schema()
-
         try:
             interaction = client.interactions.create(
-                model=self.model,
+                model=model,
                 input=interaction_input,
                 system_instruction=system_instruction,
                 response_format={
@@ -85,43 +120,68 @@ class GeminiService:
                 timeout=timeout,
             )
         except Exception as first_exc:
-            # Do not waste time retrying auth/quota/timeout errors with a fallback prompt
-            msg = str(first_exc).lower()
-            if any(k in msg for k in ("api key", "api_key", "401", "403", "429", "quota", "timed out", "timeout")):
-                raise GeminiAPIError(
-                    f"Gemini API error ({self.model}): {first_exc}"
-                ) from first_exc
+            if _is_model_unavailable_error(first_exc) or any(
+                k in str(first_exc).lower()
+                for k in ("api key", "api_key", "401", "403", "timed out", "timeout")
+            ):
+                raise
 
-            # Fallback: request strict JSON via prompt if the API rejects a complex JSON schema construct
+            # Fallback: request strict JSON via prompt if a schema construct is rejected
             schema_json = json.dumps(schema)
             fallback_sys = (
                 f"{system_instruction}\n\n"
                 f"Return ONLY a single valid JSON object conforming strictly to this JSON Schema (no markdown fences, no prose):\n{schema_json}"
             )
-            try:
-                interaction = client.interactions.create(
-                    model=self.model,
-                    input=interaction_input,
-                    system_instruction=fallback_sys,
-                    generation_config={"temperature": temperature},
-                    store=False,
-                    timeout=timeout,
-                )
-            except Exception as second_exc:
-                raise GeminiAPIError(
-                    f"Gemini API error ({self.model}): {second_exc}"
-                ) from first_exc
+            interaction = client.interactions.create(
+                model=model,
+                input=interaction_input,
+                system_instruction=fallback_sys,
+                generation_config={"temperature": temperature},
+                store=False,
+                timeout=timeout,
+            )
 
         raw_text = interaction.output_text
         if not raw_text:
-            raise GeminiAPIError("Gemini returned an empty response.")
+            raise GeminiAPIError(f"Gemini ({model}) returned an empty response.")
 
-        try:
-            return _parse_pydantic_response(raw_text, response_model)
-        except Exception as parse_exc:
-            raise GeminiAPIError(
-                f"Failed to parse Gemini response into {response_model.__name__}: {parse_exc}"
-            ) from parse_exc
+        self.last_model_used = model
+        return _parse_pydantic_response(raw_text, response_model)
+
+    def _call_structured(
+        self,
+        *,
+        system_instruction: str,
+        interaction_input: Any,
+        response_model: type[T],
+        temperature: float = 0.2,
+        timeout: float = 35.0,
+    ) -> T:
+        client = self._get_client()
+        last_error: Optional[Exception] = None
+
+        for candidate in self._candidate_models():
+            try:
+                return self._call_structured_for_model(
+                    client=client,
+                    model=candidate,
+                    system_instruction=system_instruction,
+                    interaction_input=interaction_input,
+                    response_model=response_model,
+                    temperature=temperature,
+                    timeout=timeout,
+                )
+            except Exception as exc:
+                last_error = exc
+                if _is_model_unavailable_error(exc):
+                    continue
+                raise GeminiAPIError(
+                    f"Gemini API error ({candidate}): {exc}"
+                ) from exc
+
+        raise GeminiAPIError(
+            f"All candidate Gemini models were unavailable ({', '.join(self._candidate_models())}): {last_error}"
+        ) from last_error
 
     def generate_structured(
         self,
@@ -162,40 +222,51 @@ class GeminiService:
             interaction_input=multimodal_input,
             response_model=response_model,
             temperature=temperature,
+            timeout=45.0,
         )
 
     def extract_text_from_pdf(self, pdf_bytes: bytes) -> str:
         """Use Gemini multimodal document reading to transcribe scanned/complex PDFs into clean text."""
         client = self._get_client()
         encoded_pdf = base64.b64encode(pdf_bytes).decode("ascii")
-        try:
-            interaction = client.interactions.create(
-                model=self.model,
-                input=[
-                    {
-                        "type": "text",
-                        "text": (
-                            "Extract and transcribe ALL text from this CV PDF accurately in clean reading order. "
-                            "Preserve all dates, job titles, companies, institutions, grades, metrics, skills, and links. "
-                            "Output plain text only without commentary."
-                        ),
-                    },
-                    {
-                        "type": "document",
-                        "data": encoded_pdf,
-                        "mime_type": "application/pdf",
-                    },
-                ],
-                generation_config={"temperature": 0.0},
-                store=False,
-                timeout=60.0,
-            )
-        except Exception as exc:
-            raise GeminiAPIError(
-                f"Gemini PDF transcription failed ({self.model}): {exc}"
-            ) from exc
+        multimodal_input = [
+            {
+                "type": "text",
+                "text": (
+                    "Extract and transcribe ALL text from this CV PDF accurately in clean reading order. "
+                    "Preserve all dates, job titles, companies, institutions, grades, metrics, skills, and links. "
+                    "Output plain text only without commentary."
+                ),
+            },
+            {
+                "type": "document",
+                "data": encoded_pdf,
+                "mime_type": "application/pdf",
+            },
+        ]
 
-        text = (interaction.output_text or "").strip()
-        if not text:
-            raise GeminiAPIError("Gemini could not extract any text from the PDF.")
-        return text
+        last_error: Optional[Exception] = None
+        for candidate in self._candidate_models():
+            try:
+                interaction = client.interactions.create(
+                    model=candidate,
+                    input=multimodal_input,
+                    generation_config={"temperature": 0.0},
+                    store=False,
+                    timeout=45.0,
+                )
+                text = (interaction.output_text or "").strip()
+                if text:
+                    self.last_model_used = candidate
+                    return text
+            except Exception as exc:
+                last_error = exc
+                if _is_model_unavailable_error(exc):
+                    continue
+                raise GeminiAPIError(
+                    f"Gemini PDF transcription failed ({candidate}): {exc}"
+                ) from exc
+
+        raise GeminiAPIError(
+            f"Gemini could not transcribe the PDF: {last_error}"
+        ) from last_error

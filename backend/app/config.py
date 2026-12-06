@@ -18,7 +18,7 @@ class Settings(BaseSettings):
     )
 
     gemini_api_key: Optional[str] = None
-    gemini_model: str = "gemini-4-hydrogen"
+    gemini_model: str = "gemini-3.5-flash-lite"
     data_dir: Path = DEFAULT_DATA_DIR
     max_side_cvs: int = 3
     cors_origins: list[str] = [

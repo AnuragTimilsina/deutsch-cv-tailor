@@ -57,17 +57,17 @@ export const SettingsModal: React.FC<Props> = ({
               value={session.model}
               onChange={(e) => onChange({ ...session, model: e.target.value })}
             >
-              <option value="gemini-4-hydrogen">
-                gemini-4-hydrogen (Recommended — fast &amp; balanced)
+              <option value="gemini-3.5-flash-lite">
+                gemini-3.5-flash-lite (Recommended — fast &amp; Free-Tier friendly)
               </option>
-              <option value="gemini-4-argon">
-                gemini-4-argon (Efficient frontier reasoning)
+              <option value="gemini-4-hydrogen">
+                gemini-4-hydrogen (Balanced Gemini 4)
               </option>
               <option value="gemini-4-neon">
-                gemini-4-neon (Frontier intelligence)
+                gemini-4-neon (Frontier — Paid tier)
               </option>
-              <option value="gemini-3.5-flash-lite">
-                gemini-3.5-flash-lite (Fastest / lowest cost)
+              <option value="gemini-4-carbon">
+                gemini-4-carbon (Strongest reasoning — Paid tier)
               </option>
             </select>
           </label>
