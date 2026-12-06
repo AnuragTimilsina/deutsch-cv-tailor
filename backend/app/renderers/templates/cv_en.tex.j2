@@ -19,8 +19,8 @@
 \setlength{\parskip}{0pt}
 
 \titleformat{\section}
-  {\large\bfseries\color{accent}\uppercase}
-  {}{0em}{}[\color{accent}\titlerule]
+  {\large\bfseries\color{accent}}
+  {}{0em}{\MakeUppercase}[\color{accent}\titlerule]
 \titlespacing*{\section}{0pt}{8pt}{4pt}
 
 \setlist[itemize]{leftmargin=1.2em, itemsep=2pt, topsep=2pt, parsep=0pt}
@@ -102,6 +102,15 @@
 \BLOCK{endfor}
 \BLOCK{endif}
 
+\BLOCK{if cv.publications}
+\section{Publications}
+\begin{itemize}
+\BLOCK{for pub in cv.publications}
+  \item \textbf{\VAR{pub.title | tex}}\BLOCK{if pub.venue} -- \textit{\VAR{pub.venue | tex}}\BLOCK{endif}\BLOCK{if pub.date} \hfill \textcolor{muted}{\VAR{pub.date | tex}}\BLOCK{endif}\BLOCK{if pub.authors}\\ {\small \VAR{pub.authors | tex}}\BLOCK{endif}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
 \BLOCK{if cv.skills}
 \section{Technical Skills}
 \begin{itemize}[leftmargin=0em, label={}, itemsep=2pt]
@@ -125,6 +134,11 @@
   \item \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.issuer} -- \VAR{cert.issuer | tex}\BLOCK{endif}\BLOCK{if cert.date} \hfill \textcolor{muted}{\VAR{cert.date | tex}}\BLOCK{endif}
 \BLOCK{endfor}
 \end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if cv.hobbies}
+\section{Interests \& Hobbies}
+\VAR{cv.hobbies | map('tex') | join(' $\\cdot$ ')}
 \BLOCK{endif}
 
 \end{document}

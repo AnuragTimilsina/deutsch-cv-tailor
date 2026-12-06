@@ -272,8 +272,11 @@ def test_direct_latex_to_pdf_compilation_and_ats_parseability() -> None:
     cv = _sample_cv()
     tex_de = render_cv_latex(cv, language="de")
     result = compile_latex_to_pdf(tex_de)
-    if not result.success and "this bundle isn't cached" in result.log:
-        pytest.skip("Tectonic TeX bundle not cached yet in this environment")
+    if not result.success and (
+        "this bundle isn't cached" in result.log
+        or "failed to download" in result.log
+    ):
+        pytest.skip("Tectonic TeX assets not cached yet in this network environment")
     assert result.success, result.log
     assert result.pdf_bytes is not None
     assert result.pdf_bytes.startswith(b"%PDF")

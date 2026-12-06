@@ -15,6 +15,9 @@ Extract all factual information from the provided CV (whether PDF document, LaTe
 Rules:
 - Read every page, column, header, sidebar, and bullet thoroughly.
 - Preserve exact dates, company names, institutions, grades, degrees, metrics, links, and technical terms.
+- Populate `skills` as categorized `SkillGroup` items (e.g. Programming Languages, Frameworks, Tools, Research Areas).
+- Populate `publications` for any journal papers, conference papers, preprints, workshops, or posters (title, authors, venue, date, link, summary).
+- Populate `hobbies` for any hobbies, personal interests, sports, or extracurricular interests listed on the CV.
 - Never invent or embellish facts that are not in the source CV.
 - If a field is absent, leave it as an empty string "" or empty list [].
 - Strip LaTeX formatting commands when parsing .tex sources while keeping clean readable text."""
@@ -141,7 +144,7 @@ def import_master_cv_from_upload(
         prompt = (
             "Parse the attached PDF CV completely into the structured MasterCV JSON schema. "
             "Read every page, column, header, sidebar, contact link, experience bullet, education entry, "
-            "project, skill group, spoken language, and certification."
+            "project, publication, skill group, spoken language, certification, and hobby/interest."
         )
         return gemini.generate_structured_from_pdf(
             system_instruction=IMPORT_SYSTEM_INSTRUCTION,

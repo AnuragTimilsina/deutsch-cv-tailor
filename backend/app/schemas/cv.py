@@ -73,15 +73,26 @@ class CertificationItem(BaseModel):
     date: str = ""
 
 
+class PublicationItem(BaseModel):
+    title: str
+    authors: str = ""
+    venue: str = ""
+    date: str = ""
+    link: str = ""
+    summary: str = ""
+
+
 class MasterCV(BaseModel):
     contact: ContactInfo = Field(default_factory=ContactInfo)
     summary: str = ""
     experience: list[ExperienceItem] = Field(default_factory=list)
     education: list[EducationItem] = Field(default_factory=list)
     projects: list[ProjectItem] = Field(default_factory=list)
+    publications: list[PublicationItem] = Field(default_factory=list)
     skills: list[SkillGroup] = Field(default_factory=list)
     languages: list[SpokenLanguage] = Field(default_factory=list)
     certifications: list[CertificationItem] = Field(default_factory=list)
+    hobbies: list[str] = Field(default_factory=list)
     additional_notes: str = ""
 
 

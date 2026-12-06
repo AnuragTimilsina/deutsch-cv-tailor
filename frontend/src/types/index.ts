@@ -60,15 +60,26 @@ export interface CertificationItem {
   date: string;
 }
 
+export interface PublicationItem {
+  title: string;
+  authors: string;
+  venue: string;
+  date: string;
+  link: string;
+  summary: string;
+}
+
 export interface MasterCV {
   contact: ContactInfo;
   summary: string;
   experience: ExperienceItem[];
   education: EducationItem[];
   projects: ProjectItem[];
+  publications: PublicationItem[];
   skills: SkillGroup[];
   languages: SpokenLanguage[];
   certifications: CertificationItem[];
+  hobbies: string[];
   additional_notes: string;
 }
 

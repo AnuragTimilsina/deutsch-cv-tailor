@@ -63,9 +63,11 @@ const EMPTY_CV: MasterCV = {
   experience: [],
   education: [],
   projects: [],
+  publications: [],
   skills: [],
   languages: [],
   certifications: [],
+  hobbies: [],
   additional_notes: "",
 };
 

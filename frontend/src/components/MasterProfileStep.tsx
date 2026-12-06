@@ -278,36 +278,124 @@ export const MasterProfileStep: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Skills & Languages */}
-      {(masterCV.skills.length > 0 || masterCV.languages.length > 0) && (
-        <div className="entity-card">
-          {masterCV.skills.length > 0 && (
-            <div style={{ marginBottom: masterCV.languages.length > 0 ? 10 : 0 }}>
+      {/* Publications */}
+      <div>
+        <h3 style={{ marginBottom: 6 }}>
+          Publications ({(masterCV.publications || []).length})
+        </h3>
+        {(masterCV.publications || []).length === 0 ? (
+          <div className="entity-card muted">
+            No publications extracted yet. Add journal/conference papers via
+            JSON Schema or import a CV containing publications.
+          </div>
+        ) : (
+          (masterCV.publications || []).map((pub, idx) => (
+            <div key={idx} className="entity-card">
               <div className="entity-card-title">
-                <strong>Technical Skills</strong>
-                <span className="mono-tag">{masterCV.skills.length} GROUPS</span>
+                <strong>{pub.title}</strong>
+                {pub.date && <span className="mono-tag">{pub.date}</span>}
               </div>
-              <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                {masterCV.skills.map((sg, idx) => (
-                  <div key={idx} style={{ fontSize: "0.85rem" }}>
-                    <strong>{sg.category}:</strong> {sg.items.join(", ")}
+              {pub.venue && (
+                <div style={{ fontSize: "0.85rem", color: "var(--primary)", marginBottom: 2 }}>
+                  {pub.venue}
+                </div>
+              )}
+              {pub.authors && (
+                <div className="muted" style={{ fontSize: "0.82rem" }}>
+                  {pub.authors}
+                </div>
+              )}
+              {pub.summary && (
+                <div style={{ fontSize: "0.84rem", marginTop: 4 }}>
+                  {pub.summary}
+                </div>
+              )}
+              {pub.link && (
+                <div style={{ marginTop: 4 }}>
+                  <span className="mono-tag">{pub.link}</span>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </div>
+
+      {/* Technical Skills */}
+      <div>
+        <h3 style={{ marginBottom: 6 }}>
+          Technical Skills ({masterCV.skills.length} Groups)
+        </h3>
+        {masterCV.skills.length === 0 ? (
+          <div className="entity-card muted">
+            No skills extracted yet.
+          </div>
+        ) : (
+          <div className="entity-card">
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {masterCV.skills.map((sg, idx) => (
+                <div key={idx}>
+                  <div
+                    style={{
+                      fontSize: "0.82rem",
+                      fontWeight: 600,
+                      marginBottom: 4,
+                      color: "var(--primary)",
+                    }}
+                  >
+                    {sg.category}
                   </div>
-                ))}
-              </div>
+                  <div className="row" style={{ gap: 5 }}>
+                    {sg.items.map((skill, si) => (
+                      <span key={si} className="badge">
+                        {skill}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              ))}
             </div>
-          )}
-          {masterCV.languages.length > 0 && (
-            <div>
-              <strong style={{ fontSize: "0.86rem" }}>Languages: </strong>
-              <span className="muted">
-                {masterCV.languages
-                  .map((l) => `${l.language} (${l.level})`)
-                  .join(" · ")}
+          </div>
+        )}
+      </div>
+
+      {/* Languages */}
+      {masterCV.languages.length > 0 && (
+        <div className="entity-card">
+          <div className="entity-card-title">
+            <strong>Languages</strong>
+            <span className="mono-tag">{masterCV.languages.length}</span>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            {masterCV.languages.map((l, idx) => (
+              <span key={idx} className="mono-tag">
+                {l.language}: {l.level}
               </span>
-            </div>
-          )}
+            ))}
+          </div>
         </div>
       )}
+
+      {/* Hobbies & Interests */}
+      <div>
+        <h3 style={{ marginBottom: 6 }}>
+          Hobbies &amp; Interests ({(masterCV.hobbies || []).length})
+        </h3>
+        {(masterCV.hobbies || []).length === 0 ? (
+          <div className="entity-card muted">
+            No hobbies or personal interests extracted yet.
+          </div>
+        ) : (
+          <div className="entity-card">
+            <div className="row" style={{ gap: 6 }}>
+              {(masterCV.hobbies || []).map((hobby, idx) => (
+                <span key={idx} className="badge">
+                  {hobby}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 
@@ -537,7 +625,13 @@ export const MasterProfileStep: React.FC<Props> = ({
               {masterCV.education.length} Education
             </span>
             <span className="badge">{masterCV.projects.length} Projects</span>
+            <span className="badge">
+              {(masterCV.publications || []).length} Publications
+            </span>
             <span className="badge">{masterCV.skills.length} Skill Groups</span>
+            <span className="badge">
+              {(masterCV.hobbies || []).length} Hobbies
+            </span>
           </div>
 
           <div className="row" style={{ gap: 6 }}>
