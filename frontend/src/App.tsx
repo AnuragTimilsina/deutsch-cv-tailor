@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Terminal } from "lucide-react";
+import { Settings, Terminal } from "lucide-react";
 import {
   analyzeJob,
   clearLogs,
@@ -707,6 +707,32 @@ export default function App() {
         onChange={setSession}
         health={health}
       />
+
+      {/* Sticky mobile/tablet bottom status & settings bar (visible <= 980px) */}
+      <div className="mobile-status-bar">
+        <div className="row" style={{ gap: 10 }}>
+          <span className="row" style={{ gap: 5, fontSize: "0.76rem" }}>
+            <span
+              className={`status-dot ${health?.latex_compiler ? "ok" : "warn"}`}
+            />
+            {health?.latex_compiler || "No LaTeX"}
+          </span>
+          <span className="row" style={{ gap: 5, fontSize: "0.76rem" }}>
+            <span
+              className={`status-dot ${
+                health?.gemini_configured || session.apiKey ? "ok" : "warn"
+              }`}
+            />
+            {health?.gemini_configured || session.apiKey
+              ? "Gemini OK"
+              : "Set Key"}
+          </span>
+        </div>
+        <button className="btn" onClick={() => setSettingsOpen(true)}>
+          <Settings size={14} />
+          Settings
+        </button>
+      </div>
     </div>
   );
 }

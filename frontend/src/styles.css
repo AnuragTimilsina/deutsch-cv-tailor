@@ -40,6 +40,7 @@ body {
   background-attachment: fixed;
   color: var(--text);
   line-height: 1.55;
+  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -67,6 +68,7 @@ h4 {
   position: sticky;
   top: 0;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   background: var(--sidebar-bg);
   background-image: radial-gradient(
@@ -92,11 +94,64 @@ h4 {
   padding-right: 2px;
 }
 
+.sidebar-footer {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sidebar-border);
+}
+
+.mobile-status-bar {
+  display: none;
+}
+
 @media (max-width: 980px) {
   .sidebar {
     position: static;
     height: auto;
     overflow: visible;
+    border-right: none;
+    border-bottom: 1px solid var(--sidebar-border);
+    padding: 16px;
+  }
+
+  .sidebar-history {
+    max-height: 180px;
+  }
+
+  .sidebar-footer {
+    display: none;
+  }
+
+  .main-area {
+    padding-bottom: 92px;
+  }
+
+  .mobile-status-bar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
+    background: rgba(11, 17, 32, 0.94);
+    backdrop-filter: blur(12px);
+    border-top: 1px solid var(--sidebar-border);
+    color: var(--sidebar-text);
+  }
+
+  .mobile-status-bar .btn {
+    background: var(--sidebar-surface);
+    border-color: var(--sidebar-border);
+    color: var(--sidebar-text);
+    padding: 7px 11px;
+    font-size: 0.8rem;
   }
 }
 
@@ -451,6 +506,27 @@ h4 {
   }
 }
 
+@media (max-width: 480px) {
+  .pipeline-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .card {
+    padding: 16px;
+  }
+
+  .stepper {
+    width: 100%;
+  }
+
+  .step-pill {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+}
+
 .pipeline-step {
   padding: 9px 11px;
   border-radius: 10px;
@@ -542,6 +618,8 @@ h4 {
   background: var(--surface-alt);
   color: var(--muted);
   border: 1px solid var(--border);
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .spin {
@@ -851,8 +929,22 @@ textarea {
 
 .pdf-frame {
   width: 100%;
-  height: 560px;
+  height: clamp(360px, 60vh, 580px);
   border: none;
   background: #fff;
   display: block;
+}
+
+.latex-editor-area {
+  width: 100%;
+  height: clamp(360px, 60vh, 580px);
+  border: none;
+  border-radius: 0;
+  background: #0b1120;
+  color: #e2e8f0;
+  padding: 14px;
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.79rem;
+  line-height: 1.55;
+  resize: none;
 }

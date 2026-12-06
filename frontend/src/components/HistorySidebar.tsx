@@ -83,16 +83,7 @@ export const HistorySidebar: React.FC<Props> = ({
         )}
       </div>
 
-      <div
-        style={{
-          marginTop: "auto",
-          display: "flex",
-          flexDirection: "column",
-          gap: 8,
-          paddingTop: 14,
-          borderTop: "1px solid var(--sidebar-border)",
-        }}
-      >
+      <div className="sidebar-footer">
         <div className="status-pill">
           <span
             className={`status-dot ${health?.latex_compiler ? "ok" : "warn"}`}

@@ -350,6 +350,7 @@ export const PreviewExportStep: React.FC<Props> = ({
                   </div>
                 </div>
                 <textarea
+                  className="latex-editor-area"
                   value={currentTex}
                   onChange={(e) => {
                     setEditedLatex((prev) => ({
@@ -359,20 +360,6 @@ export const PreviewExportStep: React.FC<Props> = ({
                     setPdfDirty(true);
                   }}
                   spellCheck={false}
-                  style={{
-                    width: "100%",
-                    height: 580,
-                    border: "none",
-                    borderRadius: 0,
-                    background: "#0b1120",
-                    color: "#e2e8f0",
-                    padding: 14,
-                    fontFamily:
-                      '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-                    fontSize: "0.79rem",
-                    lineHeight: 1.55,
-                    resize: "none",
-                  }}
                 />
               </div>
 
@@ -397,14 +384,13 @@ export const PreviewExportStep: React.FC<Props> = ({
                 {pdfUrl ? (
                   <iframe
                     className="pdf-frame"
-                    style={{ height: 580 }}
                     src={pdfUrl}
                     title={`Live PDF Preview ${activeLang}`}
                   />
                 ) : (
                   <div
                     style={{
-                      height: 580,
+                      minHeight: 360,
                       display: "flex",
                       flexDirection: "column",
                       alignItems: "center",
