@@ -8,7 +8,7 @@ from pypdf import PdfReader
 
 from app.schemas.cv import MasterCV
 from app.services.activity_log import activity_log
-from app.services.gemini_client import GeminiService
+from app.services.llm.base import LLMProvider
 
 IMPORT_SYSTEM_INSTRUCTION = """You are a precise CV parser for the German and international job markets.
 Extract all factual information from the provided CV (whether PDF document, LaTeX source, or plain text) into the exact MasterCV JSON schema.
@@ -62,7 +62,7 @@ def _decode_text_bytes(content_bytes: bytes) -> str:
 def extract_text_from_upload(
     filename: str,
     content_bytes: bytes,
-    gemini: Optional[GeminiService] = None,
+    gemini: Optional[LLMProvider] = None,
 ) -> tuple[str, str]:
     """Extract text from PDF, .tex, or plain text upload.
 
@@ -95,7 +95,7 @@ def extract_text_from_upload(
 
 
 def import_master_cv_from_text(
-    raw_text: str, gemini: GeminiService
+    raw_text: str, gemini: LLMProvider
 ) -> MasterCV:
     prompt = f"""Parse the following CV into the structured MasterCV schema.
 
@@ -113,7 +113,7 @@ def import_master_cv_from_text(
 def import_master_cv_from_upload(
     filename: str,
     content_bytes: bytes,
-    gemini: GeminiService,
+    gemini: LLMProvider,
 ) -> MasterCV:
     """Import any CV upload (.pdf, .tex, .txt, .md) into MasterCV.
 

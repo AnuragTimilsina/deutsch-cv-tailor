@@ -10,7 +10,7 @@ from app.schemas.workflow import (
     GapItem,
     QuestionnaireQuestion,
 )
-from app.services.gemini_client import GeminiService
+from app.services.llm.base import LLMProvider
 
 
 class _GapAnalysisLLMOutput(BaseModel):
@@ -103,7 +103,7 @@ def analyze_job_and_gaps(
     side_cvs: list[SideCV],
     qa_memory: list[QAMemoryEntry],
     language_mode: LanguageMode,
-    gemini: GeminiService,
+    gemini: LLMProvider,
 ) -> AnalyzeResponse:
     prompt = f"""Analyze this job posting against the user's Master CV, active Side CVs, and Q&A memory.
 Requested target CV language mode: {language_mode.value}

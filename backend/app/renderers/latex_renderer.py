@@ -11,6 +11,10 @@ from typing import Literal, Optional
 
 from jinja2 import Environment, FileSystemLoader
 
+from app.renderers.template_registry import (
+    DEFAULT_TEMPLATE_ID,
+    resolve_template_filename,
+)
 from app.schemas.cv import GermanCVOptions, MasterCV
 from app.services.activity_log import activity_log
 
@@ -86,10 +90,11 @@ def render_cv_latex(
     cv: MasterCV,
     language: Literal["de", "en"] = "en",
     german_options: Optional[GermanCVOptions] = None,
+    template_id: str = DEFAULT_TEMPLATE_ID,
 ) -> str:
     """Render a MasterCV into a clean, ATS-friendly single-column LaTeX document."""
     opts = german_options or GermanCVOptions()
-    template_name = "cv_de.tex.j2" if language == "de" else "cv_en.tex.j2"
+    template_name = resolve_template_filename(language, template_id=template_id)
     template = _JINJA_ENV.get_template(template_name)
 
     sig_date = opts.signature_date.strip() or date.today().strftime("%d.%m.%Y")

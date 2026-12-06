@@ -18,7 +18,7 @@ from app.schemas.ats import (
 from app.schemas.cv import GermanCVOptions, MasterCV, SideCV, TailoredCV
 from app.schemas.job import ParsedJobRequirements
 from app.services.gap_analyzer import format_side_cvs_context
-from app.services.gemini_client import GeminiService
+from app.services.llm.base import LLMProvider
 
 
 class _ATSSemanticOutput(BaseModel):
@@ -211,7 +211,7 @@ def run_ats_check(
     tailored_cv: TailoredCV,
     baseline_score: Optional[int] = None,
     german_options: Optional[GermanCVOptions] = None,
-    gemini: Optional[GeminiService] = None,
+    gemini: Optional[LLMProvider] = None,
 ) -> tuple[ATSScoreReport, str, Optional[bytes], Optional[str]]:
     """Compile LaTeX -> PDF (if compiler available) and compute hybrid ATS score."""
     tex_source = render_cv_latex(
@@ -292,7 +292,7 @@ def optimize_cv_for_ats(
     accepted_suggestions: list[ATSSuggestion],
     baseline_score: Optional[int],
     german_options: Optional[GermanCVOptions],
-    gemini: GeminiService,
+    gemini: LLMProvider,
 ) -> tuple[ATSOptimizeResponse, Optional[bytes]]:
     accepted_text = (
         "\n".join(

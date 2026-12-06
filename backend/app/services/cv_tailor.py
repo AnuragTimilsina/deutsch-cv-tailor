@@ -9,7 +9,7 @@ from app.services.gap_analyzer import (
     format_qa_memory_context,
     format_side_cvs_context,
 )
-from app.services.gemini_client import GeminiService
+from app.services.llm.base import LLMProvider
 
 TAILOR_SYSTEM_INSTRUCTION = """You are an expert CV writer specializing in the German and international job markets.
 Produce a strictly grounded, ATS-optimized tailored CV matching the target job description.
@@ -47,7 +47,7 @@ def tailor_single_language(
     side_cvs: list[SideCV],
     qa_memory: list[QAMemoryEntry],
     answers: list[QuestionnaireAnswer],
-    gemini: GeminiService,
+    gemini: LLMProvider,
 ) -> TailoredCV:
     lang_label = "German (Lebenslauf)" if target_language == "de" else "English (CV)"
     prompt = f"""Tailor the user's CV in {lang_label} (`language` = "{target_language}") for the job below.
@@ -91,7 +91,7 @@ def tailor_cv_for_languages(
     side_cvs: list[SideCV],
     qa_memory: list[QAMemoryEntry],
     answers: list[QuestionnaireAnswer],
-    gemini: GeminiService,
+    gemini: LLMProvider,
 ) -> dict[str, TailoredCV]:
     targets: list[Literal["de", "en"]] = (
         ["de", "en"]

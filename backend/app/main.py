@@ -9,6 +9,7 @@ from app.api.profile import router as profile_router
 from app.api.workflow import router as workflow_router
 from app.config import get_settings
 from app.renderers.latex_renderer import find_latex_compiler
+from app.renderers.template_registry import list_templates
 from app.services.activity_log import ActivityLogEntry, activity_log
 from app.services.gemini_client import GeminiAPIError, GeminiConfigurationError
 
@@ -43,6 +44,11 @@ async def gemini_api_error_handler(
 ) -> JSONResponse:
     activity_log.add("error", "gemini", str(exc))
     return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.get("/api/templates", tags=["templates"])
+def get_templates() -> list[dict[str, object]]:
+    return list_templates()
 
 
 @app.get("/api/logs", response_model=list[ActivityLogEntry], tags=["diagnostics"])
