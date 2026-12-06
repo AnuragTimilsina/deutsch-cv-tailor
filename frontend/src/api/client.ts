@@ -13,6 +13,7 @@ import type {
   ParsedJobRequirements,
   PastedJobInput,
   ProfileBundle,
+  QAMemoryEntry,
   QuestionnaireAnswer,
   SessionGeminiConfig,
   SideCV,
@@ -161,6 +162,19 @@ export async function toggleSideCV(
 
 export async function deleteSideCV(id: string): Promise<void> {
   await handleJson(await fetch(`/api/profile/side-cvs/${id}`, { method: "DELETE" }));
+}
+
+export async function updateQAMemory(
+  id: string,
+  answer: string
+): Promise<QAMemoryEntry> {
+  return handleJson<QAMemoryEntry>(
+    await fetch(`/api/profile/qa-memory/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ answer }),
+    })
+  );
 }
 
 export async function deleteQAMemory(id: string): Promise<void> {

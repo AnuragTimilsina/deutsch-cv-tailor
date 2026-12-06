@@ -18,6 +18,7 @@ import {
   saveMasterCV,
   tailorCV,
   toggleSideCV,
+  updateQAMemory,
   uploadSideCVFile,
 } from "./api/client";
 import { ActivityLogPanel } from "./components/ActivityLogPanel";
@@ -312,6 +313,13 @@ export default function App() {
     wrap(async () => {
       await deleteSideCV(id);
       await refreshProfileAndApps();
+    });
+
+  const handleUpdateQA = (id: string, answer: string) =>
+    wrap(async () => {
+      await updateQAMemory(id, answer);
+      await refreshProfileAndApps();
+      setNotice("Updated Q&A memory answer.");
     });
 
   const handleDeleteQA = (id: string) =>
@@ -681,6 +689,7 @@ export default function App() {
             onCreateSideCVText={handleCreateSideCVText}
             onToggleSideCV={handleToggleSideCV}
             onDeleteSideCV={handleDeleteSideCV}
+            onUpdateQAMemory={handleUpdateQA}
             onDeleteQAMemory={handleDeleteQA}
             onNext={() => setStep(2)}
           />

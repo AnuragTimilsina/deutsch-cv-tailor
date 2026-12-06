@@ -150,6 +150,15 @@ class LocalStore:
             self._save_qa_memory(existing)
         return added
 
+    def update_qa_memory(self, entry_id: str, answer: str) -> QAMemoryEntry:
+        entries = self.list_qa_memory()
+        for entry in entries:
+            if entry.id == entry_id:
+                entry.answer = answer.strip()
+                self._save_qa_memory(entries)
+                return entry
+        raise KeyError(f"Q&A memory entry not found: {entry_id}")
+
     def delete_qa_memory(self, entry_id: str) -> None:
         entries = self.list_qa_memory()
         filtered = [e for e in entries if e.id != entry_id]

@@ -4,7 +4,14 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_gemini_service, get_store
-from app.schemas.cv import MasterCV, SideCV, SideCVCreate, SideCVToggle
+from app.schemas.cv import (
+    MasterCV,
+    QAMemoryEntry,
+    QAMemoryUpdate,
+    SideCV,
+    SideCVCreate,
+    SideCVToggle,
+)
 from app.schemas.workflow import ProfileBundle
 from app.services.cv_importer import (
     extract_text_from_upload,
@@ -126,6 +133,18 @@ def delete_side_cv(
     try:
         store.delete_side_cv(side_cv_id)
         return {"status": "deleted", "id": side_cv_id}
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.patch("/qa-memory/{entry_id}", response_model=QAMemoryEntry)
+def update_qa_memory(
+    entry_id: str,
+    payload: QAMemoryUpdate,
+    store: LocalStore = Depends(get_store),
+) -> QAMemoryEntry:
+    try:
+        return store.update_qa_memory(entry_id, payload.answer)
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

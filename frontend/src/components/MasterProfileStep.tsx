@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import {
+  Check,
   CheckCircle2,
   Code2,
   Eye,
   FileText,
   Layers,
   Loader2,
+  Pencil,
   Save,
   Trash2,
   UploadCloud,
@@ -44,6 +46,7 @@ interface Props {
   onCreateSideCVText: (label: string, content: string) => void;
   onToggleSideCV: (id: string, active: boolean) => void;
   onDeleteSideCV: (id: string) => void;
+  onUpdateQAMemory: (id: string, answer: string) => void;
   onDeleteQAMemory: (id: string) => void;
   onNext: () => void;
 }
@@ -78,6 +81,7 @@ export const MasterProfileStep: React.FC<Props> = ({
   onCreateSideCVText,
   onToggleSideCV,
   onDeleteSideCV,
+  onUpdateQAMemory,
   onDeleteQAMemory,
   onNext,
 }) => {
@@ -86,6 +90,8 @@ export const MasterProfileStep: React.FC<Props> = ({
   const [viewTab, setViewTab] = useState<"cards" | "form" | "json">("cards");
   const [jsonDraft, setJsonDraft] = useState("");
   const [jsonError, setJsonError] = useState<string | null>(null);
+  const [editingQaId, setEditingQaId] = useState<string | null>(null);
+  const [qaDraft, setQaDraft] = useState("");
 
   const hasStructuredData =
     Boolean(masterCV.contact.full_name) ||
@@ -499,31 +505,102 @@ export const MasterProfileStep: React.FC<Props> = ({
       {qaMemory.length > 0 && (
         <div className="card">
           <h3>Saved Q&amp;A Memory ({qaMemory.length})</h3>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {qaMemory.map((entry) => (
-              <div
-                key={entry.id}
-                className="row-between"
-                style={{
-                  padding: "8px 12px",
-                  border: "1px solid var(--border)",
-                  borderRadius: 8,
-                }}
-              >
-                <div>
-                  <div style={{ fontSize: "0.86rem", fontWeight: 600 }}>
-                    {entry.question}
-                  </div>
-                  <div className="muted">{entry.answer}</div>
-                </div>
-                <button
-                  className="btn danger"
-                  onClick={() => onDeleteQAMemory(entry.id)}
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+            {qaMemory.map((entry) => {
+              const isEditing = editingQaId === entry.id;
+              return (
+                <div
+                  key={entry.id}
+                  style={{
+                    padding: "12px 14px",
+                    border: "1px solid var(--border)",
+                    borderRadius: 10,
+                    background: isEditing ? "var(--surface-tint)" : "#fff",
+                  }}
                 >
-                  <Trash2 size={14} />
-                </button>
-              </div>
-            ))}
+                  <div
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "flex-start",
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div
+                        style={{
+                          fontSize: "0.88rem",
+                          fontWeight: 600,
+                          marginBottom: 4,
+                        }}
+                      >
+                        {entry.question}
+                      </div>
+                      {isEditing ? (
+                        <div style={{ marginTop: 6 }}>
+                          <textarea
+                            rows={2}
+                            autoFocus
+                            value={qaDraft}
+                            onChange={(e) => setQaDraft(e.target.value)}
+                          />
+                          <div className="row" style={{ marginTop: 8 }}>
+                            <button
+                              className="btn primary"
+                              style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                              disabled={busy || !qaDraft.trim()}
+                              onClick={() => {
+                                onUpdateQAMemory(entry.id, qaDraft.trim());
+                                setEditingQaId(null);
+                              }}
+                            >
+                              <Check size={14} />
+                              Save
+                            </button>
+                            <button
+                              className="btn"
+                              style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                              onClick={() => setEditingQaId(null)}
+                            >
+                              <X size={14} />
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="muted">{entry.answer}</div>
+                      )}
+                    </div>
+
+                    {!isEditing && (
+                      <div className="row" style={{ flexShrink: 0, gap: 6 }}>
+                        <button
+                          className="btn"
+                          title="Edit answer"
+                          aria-label="Edit answer"
+                          style={{ padding: "6px 9px" }}
+                          onClick={() => {
+                            setEditingQaId(entry.id);
+                            setQaDraft(entry.answer);
+                          }}
+                        >
+                          <Pencil size={14} />
+                        </button>
+                        <button
+                          className="btn danger"
+                          title="Delete memory"
+                          aria-label="Delete memory"
+                          style={{ padding: "6px 9px" }}
+                          onClick={() => onDeleteQAMemory(entry.id)}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}

@@ -130,6 +130,10 @@ class QAMemoryEntry(BaseModel):
     )
 
 
+class QAMemoryUpdate(BaseModel):
+    answer: str = Field(min_length=1)
+
+
 class GermanCVOptions(BaseModel):
     include_photo_placeholder: bool = False
     include_personal_details: bool = False
