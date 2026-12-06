@@ -1,0 +1,185 @@
+\documentclass[10.5pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[ngerman]{babel}
+\usepackage[a4paper,left=1.5cm,right=1.5cm,top=1.35cm,bottom=1.35cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{xcolor}
+
+\definecolor{accent}{RGB}{24, 58, 99}
+\definecolor{muted}{RGB}{85, 95, 110}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+\titleformat{\section}
+  {\large\bfseries\color{accent}\uppercase}
+  {}{0em}{}[\color{accent}\titlerule]
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+
+\setlist[itemize]{leftmargin=1.2em, itemsep=2pt, topsep=2pt, parsep=0pt}
+
+\begin{document}
+
+% --- Kopfbereich (Lebenslauf) ---
+\noindent
+\BLOCK{if opts.include_photo_placeholder}
+\begin{minipage}[t]{0.76\textwidth}
+  {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
+  \BLOCK{if cv.contact.headline}
+    \\[2pt]
+    {\normalsize\color{muted} \VAR{cv.contact.headline | tex}}
+  \BLOCK{endif}
+  \\[5pt]
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $\\cdot$ ")}
+  }
+  \BLOCK{if opts.include_personal_details}
+    \BLOCK{set pparts = []}
+    \BLOCK{if cv.contact.date_of_birth}\BLOCK{set _ = pparts.append("Geburtsdatum: " ~ (cv.contact.date_of_birth | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.nationality}\BLOCK{set _ = pparts.append("Staatsangehörigkeit: " ~ (cv.contact.nationality | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.work_permit}\BLOCK{set _ = pparts.append("Arbeitserlaubnis: " ~ (cv.contact.work_permit | tex))}\BLOCK{endif}
+    \BLOCK{if pparts}
+      \\[3pt]
+      {\small\color{muted} \VAR{pparts | join(" $\\cdot$ ")}}
+    \BLOCK{endif}
+  \BLOCK{endif}
+\end{minipage}
+\hfill
+\begin{minipage}[t]{0.20\textwidth}
+  \raggedleft
+  \fbox{\parbox[c][2.6cm][c]{2.1cm}{\centering\footnotesize\color{muted} Bewerbungsfoto}}
+\end{minipage}
+\BLOCK{else}
+\begin{center}
+  {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
+  \BLOCK{if cv.contact.headline}
+    \\[2pt]
+    {\normalsize\color{muted} \VAR{cv.contact.headline | tex}}
+  \BLOCK{endif}
+  \\[4pt]
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.website}\BLOCK{set _ = parts.append(cv.contact.website | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $\\cdot$ ")}
+  }
+  \BLOCK{if opts.include_personal_details}
+    \BLOCK{set pparts = []}
+    \BLOCK{if cv.contact.date_of_birth}\BLOCK{set _ = pparts.append("Geburtsdatum: " ~ (cv.contact.date_of_birth | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.nationality}\BLOCK{set _ = pparts.append("Staatsangehörigkeit: " ~ (cv.contact.nationality | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.work_permit}\BLOCK{set _ = pparts.append("Arbeitserlaubnis: " ~ (cv.contact.work_permit | tex))}\BLOCK{endif}
+    \BLOCK{if pparts}
+      \\[3pt]
+      {\small\color{muted} \VAR{pparts | join(" $\\cdot$ ")}}
+    \BLOCK{endif}
+  \BLOCK{endif}
+\end{center}
+\BLOCK{endif}
+
+\BLOCK{if cv.summary}
+\section{Kurzprofil}
+\VAR{cv.summary | tex}
+\BLOCK{endif}
+
+\BLOCK{if cv.experience}
+\section{Berufserfahrung}
+\BLOCK{for exp in cv.experience}
+\textbf{\VAR{exp.role | tex}} \hfill \textcolor{muted}{\VAR{exp.start_date | tex}\BLOCK{if exp.end_date} -- \VAR{exp.end_date | tex}\BLOCK{endif}} \\
+\textit{\VAR{exp.company | tex}}\BLOCK{if exp.location} \hfill \textcolor{muted}{\VAR{exp.location | tex}}\BLOCK{endif}
+\BLOCK{if exp.bullets}
+\begin{itemize}
+\BLOCK{for b in exp.bullets}
+  \item \VAR{b | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{4pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.education}
+\section{Ausbildung}
+\BLOCK{for edu in cv.education}
+\textbf{\VAR{edu.degree | tex}} \hfill \textcolor{muted}{\VAR{edu.start_date | tex}\BLOCK{if edu.end_date} -- \VAR{edu.end_date | tex}\BLOCK{endif}} \\
+\textit{\VAR{edu.institution | tex}}\BLOCK{if edu.location}, \VAR{edu.location | tex}\BLOCK{endif}\BLOCK{if edu.grade} \hfill \textbf{Note:} \VAR{edu.grade | tex}\BLOCK{endif}
+\BLOCK{if edu.thesis}
+\\ {\small \textbf{Abschlussarbeit:} \VAR{edu.thesis | tex}}
+\BLOCK{endif}
+\BLOCK{if edu.highlights}
+\begin{itemize}
+\BLOCK{for h in edu.highlights}
+  \item \VAR{h | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{4pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.projects}
+\section{Projekte}
+\BLOCK{for proj in cv.projects}
+\textbf{\VAR{proj.name | tex}}\BLOCK{if proj.role} -- \textit{\VAR{proj.role | tex}}\BLOCK{endif}\BLOCK{if proj.tech_stack} {\small (\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif} \hfill \textcolor{muted}{\VAR{proj.date | tex}}
+\BLOCK{if proj.bullets}
+\begin{itemize}
+\BLOCK{for b in proj.bullets}
+  \item \VAR{b | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{3pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.skills}
+\section{Kenntnisse \& Technologien}
+\begin{itemize}[leftmargin=0em, label={}, itemsep=2pt]
+\BLOCK{for sg in cv.skills}
+  \item \textbf{\VAR{sg.category | tex}:} \VAR{sg.items | map('tex') | join(', ')}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if cv.languages}
+\section{Sprachkenntnisse}
+\BLOCK{for lang in cv.languages}
+\textbf{\VAR{lang.language | tex}:} \VAR{lang.level | tex}\BLOCK{if not loop.last} \quad $\cdot$ \quad \BLOCK{endif}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.certifications}
+\section{Zertifikate \& Auszeichnungen}
+\begin{itemize}
+\BLOCK{for cert in cv.certifications}
+  \item \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.issuer} -- \VAR{cert.issuer | tex}\BLOCK{endif}\BLOCK{if cert.date} \hfill \textcolor{muted}{\VAR{cert.date | tex}}\BLOCK{endif}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if opts.include_signature_block}
+\vspace{14pt}
+\noindent
+{\small \VAR{signature_place | tex}\BLOCK{if signature_place and signature_date}, \BLOCK{endif}\VAR{signature_date | tex}}
+\hfill
+{\small \VAR{cv.contact.full_name | tex}}
+\BLOCK{endif}
+
+\end{document}

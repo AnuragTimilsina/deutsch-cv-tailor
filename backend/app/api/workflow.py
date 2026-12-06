@@ -1,0 +1,233 @@
+from __future__ import annotations
+
+import io
+import uuid
+import zipfile
+
+from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import Response
+
+from app.api.deps import get_gemini_service, get_store
+from app.renderers.latex_renderer import compile_latex_to_pdf, render_cv_latex
+from app.schemas.ats import ATSScoreReport
+from app.schemas.workflow import (
+    AnalyzeRequest,
+    AnalyzeResponse,
+    ApplicationRecord,
+    ApplicationSummary,
+    ExportRequest,
+    TailorRequest,
+    TailorResponse,
+)
+from app.services.ats_scorer import run_ats_check
+from app.services.cv_tailor import tailor_cv_for_languages
+from app.services.gap_analyzer import analyze_job_and_gaps
+from app.services.gemini_client import GeminiService
+from app.storage.local_store import LocalStore
+
+router = APIRouter(prefix="/api", tags=["workflow"])
+
+
+@router.get("/applications", response_model=list[ApplicationSummary])
+def list_applications(
+    store: LocalStore = Depends(get_store),
+) -> list[ApplicationSummary]:
+    return store.list_applications()
+
+
+@router.get("/applications/{application_id}", response_model=ApplicationRecord)
+def get_application(
+    application_id: str,
+    store: LocalStore = Depends(get_store),
+) -> ApplicationRecord:
+    try:
+        return store.get_application(application_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/analyze", response_model=AnalyzeResponse)
+def analyze_job(
+    payload: AnalyzeRequest,
+    store: LocalStore = Depends(get_store),
+    gemini: GeminiService = Depends(get_gemini_service),
+) -> AnalyzeResponse:
+    master_cv = payload.master_cv or store.get_master_cv()
+    side_cvs = store.get_active_side_cvs(payload.side_cv_ids)
+    qa_memory = store.list_qa_memory()
+
+    result = analyze_job_and_gaps(
+        job=payload.job,
+        master_cv=master_cv,
+        side_cvs=side_cvs,
+        qa_memory=qa_memory,
+        language_mode=payload.language_mode,
+        gemini=gemini,
+    )
+
+    store.save_application(
+        ApplicationRecord(
+            application_id=result.application_id,
+            job=payload.job,
+            job_requirements=result.job_requirements,
+            language_mode=payload.language_mode,
+            baseline_ats_score=result.baseline_ats_score,
+            questions=result.questions,
+        )
+    )
+    return result
+
+
+@router.post("/tailor", response_model=TailorResponse)
+def tailor_cv(
+    payload: TailorRequest,
+    store: LocalStore = Depends(get_store),
+    gemini: GeminiService = Depends(get_gemini_service),
+) -> TailorResponse:
+    master_cv = payload.master_cv or store.get_master_cv()
+    side_cvs = store.get_active_side_cvs(payload.side_cv_ids)
+    qa_memory = store.list_qa_memory()
+
+    saved_count = 0
+    if payload.save_answers_to_memory and payload.answers:
+        saved_count = store.append_qa_memory(
+            [
+                (a.question, a.answer, a.target_requirement)
+                for a in payload.answers
+                if a.answer.strip()
+            ]
+        )
+        qa_memory = store.list_qa_memory()
+
+    tailored_cvs = tailor_cv_for_languages(
+        language_mode=payload.language_mode,
+        job=payload.job,
+        job_requirements=payload.job_requirements,
+        master_cv=master_cv,
+        side_cvs=side_cvs,
+        qa_memory=qa_memory,
+        answers=payload.answers,
+        gemini=gemini,
+    )
+
+    app_id = payload.application_id or f"app-{uuid.uuid4().hex[:10]}"
+    latex_sources: dict[str, str] = {}
+    ats_reports: dict[str, ATSScoreReport] = {}
+
+    for lang, tcv in tailored_cvs.items():
+        report, tex_source, pdf_bytes, _ = run_ats_check(
+            job_requirements=payload.job_requirements,
+            tailored_cv=tcv,
+            baseline_score=payload.baseline_ats_score,
+            german_options=payload.german_options,
+            gemini=gemini,
+        )
+        latex_sources[lang] = tex_source
+        ats_reports[lang] = report
+        if pdf_bytes:
+            store.save_application_pdf(app_id, lang, pdf_bytes)
+
+    try:
+        existing = store.get_application(app_id)
+        existing.answers = payload.answers
+        existing.tailored_cvs = tailored_cvs
+        existing.latex_sources = latex_sources
+        existing.ats_reports = ats_reports
+        existing.language_mode = payload.language_mode
+        store.save_application(existing)
+    except KeyError:
+        store.save_application(
+            ApplicationRecord(
+                application_id=app_id,
+                job=payload.job,
+                job_requirements=payload.job_requirements,
+                language_mode=payload.language_mode,
+                baseline_ats_score=payload.baseline_ats_score,
+                answers=payload.answers,
+                tailored_cvs=tailored_cvs,
+                latex_sources=latex_sources,
+                ats_reports=ats_reports,
+            )
+        )
+
+    return TailorResponse(
+        application_id=app_id,
+        language_mode=payload.language_mode,
+        tailored_cvs=tailored_cvs,
+        latex_sources=latex_sources,
+        ats_reports=ats_reports,
+        saved_memory_count=saved_count,
+    )
+
+
+@router.post("/export")
+def export_cv(
+    payload: ExportRequest,
+    store: LocalStore = Depends(get_store),
+) -> Response:
+    if not payload.tailored_cvs:
+        raise HTTPException(status_code=400, detail="No tailored CVs provided.")
+
+    if payload.format == "zip":
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for lang, tcv in payload.tailored_cvs.items():
+                tex = render_cv_latex(
+                    tcv.cv,
+                    language=tcv.language,
+                    german_options=payload.german_options,
+                )
+                zf.writestr(f"cv_{lang}.tex", tex)
+                compiled = compile_latex_to_pdf(tex)
+                if compiled.success and compiled.pdf_bytes:
+                    zf.writestr(f"cv_{lang}.pdf", compiled.pdf_bytes)
+                    if payload.application_id:
+                        store.save_application_pdf(
+                            payload.application_id, lang, compiled.pdf_bytes
+                        )
+        return Response(
+            content=buf.getvalue(),
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": 'attachment; filename="deutsch_cv_bundle.zip"'
+            },
+        )
+
+    lang_key = payload.language or next(iter(payload.tailored_cvs.keys()))
+    if lang_key not in payload.tailored_cvs:
+        raise HTTPException(
+            status_code=404, detail=f"Language '{lang_key}' not in tailored_cvs."
+        )
+
+    tcv = payload.tailored_cvs[lang_key]
+    tex = render_cv_latex(
+        tcv.cv,
+        language=tcv.language,
+        german_options=payload.german_options,
+    )
+
+    if payload.format == "tex":
+        return Response(
+            content=tex.encode("utf-8"),
+            media_type="application/x-tex; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="cv_{lang_key}.tex"'
+            },
+        )
+
+    compiled = compile_latex_to_pdf(tex)
+    if not compiled.success or not compiled.pdf_bytes:
+        raise HTTPException(
+            status_code=503,
+            detail=f"PDF compilation failed ({compiled.compiler_used or 'no compiler'}): {compiled.log[:400]}",
+        )
+    if payload.application_id:
+        store.save_application_pdf(payload.application_id, lang_key, compiled.pdf_bytes)
+
+    return Response(
+        content=compiled.pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="cv_{lang_key}.pdf"'
+        },
+    )

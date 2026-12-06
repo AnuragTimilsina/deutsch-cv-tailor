@@ -1,0 +1,130 @@
+\documentclass[10.5pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[a4paper,left=1.5cm,right=1.5cm,top=1.35cm,bottom=1.35cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{xcolor}
+
+\definecolor{accent}{RGB}{24, 58, 99}
+\definecolor{muted}{RGB}{85, 95, 110}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+\titleformat{\section}
+  {\large\bfseries\color{accent}\uppercase}
+  {}{0em}{}[\color{accent}\titlerule]
+\titlespacing*{\section}{0pt}{8pt}{4pt}
+
+\setlist[itemize]{leftmargin=1.2em, itemsep=2pt, topsep=2pt, parsep=0pt}
+
+\begin{document}
+
+% --- Header ---
+\begin{center}
+  {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
+  \BLOCK{if cv.contact.headline}
+    \\[2pt]
+    {\normalsize\color{muted} \VAR{cv.contact.headline | tex}}
+  \BLOCK{endif}
+  \\[4pt]
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.website}\BLOCK{set _ = parts.append(cv.contact.website | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $\\cdot$ ")}
+  }
+\end{center}
+
+\BLOCK{if cv.summary}
+\section{Professional Summary}
+\VAR{cv.summary | tex}
+\BLOCK{endif}
+
+\BLOCK{if cv.experience}
+\section{Experience}
+\BLOCK{for exp in cv.experience}
+\textbf{\VAR{exp.role | tex}} \hfill \textcolor{muted}{\VAR{exp.start_date | tex}\BLOCK{if exp.end_date} -- \VAR{exp.end_date | tex}\BLOCK{endif}} \\
+\textit{\VAR{exp.company | tex}}\BLOCK{if exp.location} \hfill \textcolor{muted}{\VAR{exp.location | tex}}\BLOCK{endif}
+\BLOCK{if exp.bullets}
+\begin{itemize}
+\BLOCK{for b in exp.bullets}
+  \item \VAR{b | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{4pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.education}
+\section{Education}
+\BLOCK{for edu in cv.education}
+\textbf{\VAR{edu.degree | tex}} \hfill \textcolor{muted}{\VAR{edu.start_date | tex}\BLOCK{if edu.end_date} -- \VAR{edu.end_date | tex}\BLOCK{endif}} \\
+\textit{\VAR{edu.institution | tex}}\BLOCK{if edu.location}, \VAR{edu.location | tex}\BLOCK{endif}\BLOCK{if edu.grade} \hfill \textbf{Grade:} \VAR{edu.grade | tex}\BLOCK{endif}
+\BLOCK{if edu.thesis}
+\\ {\small \textbf{Thesis:} \VAR{edu.thesis | tex}}
+\BLOCK{endif}
+\BLOCK{if edu.highlights}
+\begin{itemize}
+\BLOCK{for h in edu.highlights}
+  \item \VAR{h | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{4pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.projects}
+\section{Projects}
+\BLOCK{for proj in cv.projects}
+\textbf{\VAR{proj.name | tex}}\BLOCK{if proj.role} -- \textit{\VAR{proj.role | tex}}\BLOCK{endif}\BLOCK{if proj.tech_stack} {\small (\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif} \hfill \textcolor{muted}{\VAR{proj.date | tex}}
+\BLOCK{if proj.bullets}
+\begin{itemize}
+\BLOCK{for b in proj.bullets}
+  \item \VAR{b | tex}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{3pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.skills}
+\section{Technical Skills}
+\begin{itemize}[leftmargin=0em, label={}, itemsep=2pt]
+\BLOCK{for sg in cv.skills}
+  \item \textbf{\VAR{sg.category | tex}:} \VAR{sg.items | map('tex') | join(', ')}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if cv.languages}
+\section{Languages}
+\BLOCK{for lang in cv.languages}
+\textbf{\VAR{lang.language | tex}:} \VAR{lang.level | tex}\BLOCK{if not loop.last} \quad $\cdot$ \quad \BLOCK{endif}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.certifications}
+\section{Certifications \& Awards}
+\begin{itemize}
+\BLOCK{for cert in cv.certifications}
+  \item \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.issuer} -- \VAR{cert.issuer | tex}\BLOCK{endif}\BLOCK{if cert.date} \hfill \textcolor{muted}{\VAR{cert.date | tex}}\BLOCK{endif}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\end{document}
