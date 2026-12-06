@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Deutsch CV Tailor local runtime data & frontend builds
+data/
+.env
+backend/.env
+frontend/node_modules/
+frontend/dist/
+.DS_Store
