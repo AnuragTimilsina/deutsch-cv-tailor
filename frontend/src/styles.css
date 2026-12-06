@@ -170,11 +170,11 @@ h4 {
 }
 
 .brand-logo {
-  width: 52px;
-  height: 52px;
-  border-radius: 13px;
+  width: 64px;
+  height: 64px;
+  border-radius: 15px;
   flex-shrink: 0;
-  box-shadow: 0 6px 18px rgba(99, 102, 241, 0.45);
+  box-shadow: 0 8px 20px rgba(99, 102, 241, 0.45);
 }
 
 .brand-mark {
