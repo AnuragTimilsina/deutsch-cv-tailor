@@ -12,6 +12,7 @@ from typing import Literal, Optional
 from jinja2 import Environment, FileSystemLoader
 
 from app.schemas.cv import GermanCVOptions, MasterCV
+from app.services.activity_log import activity_log
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 
@@ -114,10 +115,12 @@ def compile_latex_to_pdf(tex_source: str, timeout_seconds: int = 90) -> CompileR
     """Compile a LaTeX string directly into PDF bytes using tectonic or TeX Live."""
     compiler_name, compiler_path = find_latex_compiler()
     if not compiler_name or not compiler_path:
+        msg = "No LaTeX compiler found. Run scripts/setup_latex.sh to install tectonic."
+        activity_log.add("warning", "latex", msg)
         return CompileResult(
             pdf_bytes=None,
             compiler_used=None,
-            log="No LaTeX compiler found. Run scripts/setup_latex.sh to install tectonic.",
+            log=msg,
             success=False,
         )
 
@@ -149,12 +152,23 @@ def compile_latex_to_pdf(tex_source: str, timeout_seconds: int = 90) -> CompileR
             )
             combined_log = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
             if proc.returncode == 0 and pdf_file.exists():
+                activity_log.add(
+                    "info",
+                    "latex",
+                    f"Compiled LaTeX to PDF successfully using {compiler_name}.",
+                )
                 return CompileResult(
                     pdf_bytes=pdf_file.read_bytes(),
                     compiler_used=compiler_name,
                     log=combined_log,
                     success=True,
                 )
+            activity_log.add(
+                "error",
+                "latex",
+                f"LaTeX compilation failed ({compiler_name}, exit {proc.returncode}).",
+                combined_log[:400],
+            )
             return CompileResult(
                 pdf_bytes=None,
                 compiler_used=compiler_name,

@@ -376,5 +376,9 @@ def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
         apps_list = client.get("/api/applications")
         assert apps_list.status_code == 200
         assert len(apps_list.json()) == 1
+
+        logs_resp = client.get("/api/logs")
+        assert logs_resp.status_code == 200
+        assert isinstance(logs_resp.json(), list)
     finally:
         app.dependency_overrides.clear()

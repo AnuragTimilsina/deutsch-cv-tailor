@@ -7,6 +7,7 @@ from typing import Optional
 from pypdf import PdfReader
 
 from app.schemas.cv import MasterCV
+from app.services.activity_log import activity_log
 from app.services.gemini_client import GeminiService
 
 IMPORT_SYSTEM_INSTRUCTION = """You are a precise CV parser for the German and international job markets.
@@ -125,8 +126,18 @@ def import_master_cv_from_upload(
     if is_pdf_upload(filename, content_bytes):
         extracted = extract_text_from_pdf_bytes(content_bytes)
         if len(extracted) >= 150:
+            activity_log.add(
+                "info",
+                "importer",
+                f"Extracted {len(extracted)} chars locally from {filename} via pypdf; parsing into MasterCV.",
+            )
             return import_master_cv_from_text(extracted, gemini)
 
+        activity_log.add(
+            "warning",
+            "importer",
+            f"Local pypdf extracted only {len(extracted)} chars from {filename}; switching to Gemini multimodal PDF vision.",
+        )
         prompt = (
             "Parse the attached PDF CV completely into the structured MasterCV JSON schema. "
             "Read every page, column, header, sidebar, contact link, experience bullet, education entry, "

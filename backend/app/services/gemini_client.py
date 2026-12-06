@@ -8,6 +8,8 @@ from typing import Any, Optional, TypeVar
 from google import genai
 from pydantic import BaseModel
 
+from app.services.activity_log import activity_log
+
 T = TypeVar("T", bound=BaseModel)
 
 FALLBACK_MODELS = [
@@ -126,6 +128,12 @@ class GeminiService:
             ):
                 raise
 
+            activity_log.add(
+                "warning",
+                "gemini",
+                f"Structured schema rejected by {model}; retrying with JSON prompt fallback.",
+                str(first_exc),
+            )
             # Fallback: request strict JSON via prompt if a schema construct is rejected
             schema_json = json.dumps(schema)
             fallback_sys = (
@@ -160,9 +168,10 @@ class GeminiService:
         client = self._get_client()
         last_error: Optional[Exception] = None
 
-        for candidate in self._candidate_models():
+        candidates = self._candidate_models()
+        for idx, candidate in enumerate(candidates):
             try:
-                return self._call_structured_for_model(
+                result = self._call_structured_for_model(
                     client=client,
                     model=candidate,
                     system_instruction=system_instruction,
@@ -171,16 +180,43 @@ class GeminiService:
                     temperature=temperature,
                     timeout=timeout,
                 )
+                if idx > 0:
+                    activity_log.add(
+                        "info",
+                        "gemini",
+                        f"Succeeded using fallback model {candidate} for {response_model.__name__}.",
+                    )
+                return result
             except Exception as exc:
                 last_error = exc
                 if _is_model_unavailable_error(exc):
+                    next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
+                    activity_log.add(
+                        "warning",
+                        "gemini",
+                        f"Model {candidate} unavailable"
+                        + (f" — falling back to {next_model}." if next_model else "."),
+                        str(exc),
+                    )
                     continue
+                activity_log.add(
+                    "error",
+                    "gemini",
+                    f"Gemini request failed on {candidate}.",
+                    str(exc),
+                )
                 raise GeminiAPIError(
                     f"Gemini API error ({candidate}): {exc}"
                 ) from exc
 
+        activity_log.add(
+            "error",
+            "gemini",
+            f"All candidate models failed ({', '.join(candidates)}).",
+            str(last_error or ""),
+        )
         raise GeminiAPIError(
-            f"All candidate Gemini models were unavailable ({', '.join(self._candidate_models())}): {last_error}"
+            f"All candidate Gemini models were unavailable ({', '.join(candidates)}): {last_error}"
         ) from last_error
 
     def generate_structured(

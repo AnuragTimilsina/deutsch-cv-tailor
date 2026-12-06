@@ -257,3 +257,12 @@ export interface SessionGeminiConfig {
   apiKey: string;
   model: string;
 }
+
+export interface ActivityLogEntry {
+  id: string;
+  timestamp: string;
+  level: "info" | "warning" | "error";
+  source: string;
+  message: string;
+  detail: string;
+}

@@ -1,4 +1,5 @@
 import type {
+  ActivityLogEntry,
   AnalyzeResponse,
   ApplicationRecord,
   ApplicationSummary,
@@ -53,6 +54,14 @@ async function handleJson<T>(res: Response): Promise<T> {
 
 export async function fetchHealth(): Promise<HealthStatus> {
   return handleJson<HealthStatus>(await fetch("/api/health"));
+}
+
+export async function fetchLogs(limit = 50): Promise<ActivityLogEntry[]> {
+  return handleJson<ActivityLogEntry[]>(await fetch(`/api/logs?limit=${limit}`));
+}
+
+export async function clearLogs(): Promise<void> {
+  await handleJson(await fetch("/api/logs", { method: "DELETE" }));
 }
 
 export async function fetchProfile(): Promise<ProfileBundle> {

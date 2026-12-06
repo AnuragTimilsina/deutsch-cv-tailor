@@ -1,12 +1,15 @@
 import React, { useEffect, useRef, useState } from "react";
+import { Terminal } from "lucide-react";
 import {
   analyzeJob,
+  clearLogs,
   createSideCVText,
   deleteQAMemory,
   deleteSideCV,
   fetchApplication,
   fetchApplications,
   fetchHealth,
+  fetchLogs,
   fetchProfile,
   importMasterCVFile,
   optimizeATS,
@@ -15,6 +18,7 @@ import {
   toggleSideCV,
   uploadSideCVFile,
 } from "./api/client";
+import { ActivityLogPanel } from "./components/ActivityLogPanel";
 import { HistorySidebar } from "./components/HistorySidebar";
 import { JobInputStep } from "./components/JobInputStep";
 import {
@@ -25,6 +29,7 @@ import { PreviewExportStep } from "./components/PreviewExportStep";
 import { QuestionnaireStep } from "./components/QuestionnaireStep";
 import { SettingsModal } from "./components/SettingsModal";
 import type {
+  ActivityLogEntry,
   AnalyzeResponse,
   ApplicationSummary,
   GermanCVOptions,
@@ -74,9 +79,11 @@ export default function App() {
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [logsOpen, setLogsOpen] = useState(false);
+  const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
   const [session, setSession] = useState<SessionGeminiConfig>({
     apiKey: "",
-    model: "gemini-4-hydrogen",
+    model: "gemini-3.5-flash-lite",
   });
 
   const [masterCV, setMasterCV] = useState<MasterCV>(EMPTY_CV);
@@ -114,12 +121,30 @@ export default function App() {
   } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
 
+  const refreshLogs = async () => {
+    try {
+      setLogs(await fetchLogs(50));
+    } catch {
+      // ignore if backend unreachable
+    }
+  };
+
+  const handleClearLogs = async () => {
+    try {
+      await clearLogs();
+      setLogs([]);
+    } catch {
+      // ignore
+    }
+  };
+
   const loadInitial = async () => {
     try {
-      const [h, profile, apps] = await Promise.all([
+      const [h, profile, apps, initialLogs] = await Promise.all([
         fetchHealth(),
         fetchProfile(),
         fetchApplications(),
+        fetchLogs(50),
       ]);
       setHealth(h);
       setSession((prev) => ({
@@ -130,6 +155,7 @@ export default function App() {
       setSideCVs(profile.side_cvs);
       setQaMemory(profile.qa_memory);
       setApplications(apps);
+      setLogs(initialLogs);
     } catch (err) {
       setError(
         err instanceof Error
@@ -162,8 +188,10 @@ export default function App() {
       await fn();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Operation failed");
+      setLogsOpen(true);
     } finally {
       setBusy(false);
+      void refreshLogs();
     }
   };
 
@@ -237,11 +265,13 @@ export default function App() {
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Import failed");
+      setLogsOpen(true);
     } finally {
       window.clearInterval(timer);
       importAbortRef.current = null;
       setImportProgress(null);
       setBusy(false);
+      void refreshLogs();
     }
   };
 
@@ -442,7 +472,36 @@ export default function App() {
               4. CV Preview &amp; ATS
             </button>
           </div>
+
+          <button
+            className="btn"
+            onClick={() => {
+              const next = !logsOpen;
+              setLogsOpen(next);
+              if (next) void refreshLogs();
+            }}
+          >
+            <Terminal size={15} />
+            Diagnostics Log
+            {logs.some((l) => l.level === "error") ? (
+              <span className="badge missing">
+                {logs.filter((l) => l.level === "error").length} err
+              </span>
+            ) : logs.some((l) => l.level === "warning") ? (
+              <span className="badge partial">
+                {logs.filter((l) => l.level === "warning").length} warn
+              </span>
+            ) : null}
+          </button>
         </div>
+
+        <ActivityLogPanel
+          open={logsOpen}
+          logs={logs}
+          onRefresh={() => void refreshLogs()}
+          onClear={() => void handleClearLogs()}
+          onClose={() => setLogsOpen(false)}
+        />
 
         {error && <div className="alert error">{error}</div>}
         {notice && <div className="alert info">{notice}</div>}

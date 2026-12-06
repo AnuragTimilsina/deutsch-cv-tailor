@@ -9,6 +9,7 @@ from app.api.profile import router as profile_router
 from app.api.workflow import router as workflow_router
 from app.config import get_settings
 from app.renderers.latex_renderer import find_latex_compiler
+from app.services.activity_log import ActivityLogEntry, activity_log
 from app.services.gemini_client import GeminiAPIError, GeminiConfigurationError
 
 settings = get_settings()
@@ -32,6 +33,7 @@ app.add_middleware(
 async def gemini_config_error_handler(
     _request: Request, exc: GeminiConfigurationError
 ) -> JSONResponse:
+    activity_log.add("error", "config", str(exc))
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
@@ -39,7 +41,19 @@ async def gemini_config_error_handler(
 async def gemini_api_error_handler(
     _request: Request, exc: GeminiAPIError
 ) -> JSONResponse:
+    activity_log.add("error", "gemini", str(exc))
     return JSONResponse(status_code=502, content={"detail": str(exc)})
+
+
+@app.get("/api/logs", response_model=list[ActivityLogEntry], tags=["diagnostics"])
+def get_logs(limit: int = 60) -> list[ActivityLogEntry]:
+    return activity_log.list_entries(limit=min(max(limit, 1), 120))
+
+
+@app.delete("/api/logs", tags=["diagnostics"])
+def clear_logs() -> dict[str, str]:
+    activity_log.clear()
+    return {"status": "cleared"}
 
 
 @app.get("/api/health", tags=["health"])
