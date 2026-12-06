@@ -40,7 +40,7 @@ export const ATSScorePanel: React.FC<Props> = ({ report, busy, onOptimize }) => 
         <div className="row" style={{ gap: 14 }}>
           {report.baseline_score != null && (
             <div style={{ textAlign: "center" }}>
-              <div className="muted" style={{ fontSize: "0.75rem" }}>
+              <div className="muted" style={{ fontSize: "0.74rem" }}>
                 Baseline
               </div>
               <div style={{ fontWeight: 700, fontSize: "1.1rem" }}>
@@ -48,19 +48,42 @@ export const ATSScorePanel: React.FC<Props> = ({ report, busy, onOptimize }) => 
               </div>
             </div>
           )}
-          <div
-            className="score-circle"
-            style={{
-              borderColor:
-                report.overall_score >= 80
-                  ? "var(--success)"
-                  : report.overall_score >= 60
-                  ? "var(--warn)"
-                  : "var(--danger)",
-            }}
-          >
-            <span>{report.overall_score}%</span>
-            <span style={{ fontSize: "0.6rem", fontWeight: 500 }}>ATS</span>
+          <div className="score-ring-wrap">
+            <svg width="84" height="84" viewBox="0 0 84 84">
+              <circle
+                cx="42"
+                cy="42"
+                r="35"
+                fill="none"
+                stroke="#e2e8f0"
+                strokeWidth="7"
+              />
+              <circle
+                cx="42"
+                cy="42"
+                r="35"
+                fill="none"
+                stroke={
+                  report.overall_score >= 80
+                    ? "#059669"
+                    : report.overall_score >= 60
+                    ? "#d97706"
+                    : "#dc2626"
+                }
+                strokeWidth="7"
+                strokeLinecap="round"
+                strokeDasharray={2 * Math.PI * 35}
+                strokeDashoffset={
+                  2 * Math.PI * 35 * (1 - Math.min(100, report.overall_score) / 100)
+                }
+                transform="rotate(-90 42 42)"
+                style={{ transition: "stroke-dashoffset 0.6s ease" }}
+              />
+            </svg>
+            <div className="score-ring-label">
+              <strong>{report.overall_score}%</strong>
+              <span>ATS</span>
+            </div>
           </div>
           {report.score_delta != null && (
             <span
@@ -68,41 +91,25 @@ export const ATSScorePanel: React.FC<Props> = ({ report, busy, onOptimize }) => 
                 report.score_delta >= 0 ? "matched" : "missing"
               }`}
             >
-              {report.score_delta >= 0 ? `+${report.score_delta}` : report.score_delta}{" "}
+              {report.score_delta >= 0
+                ? `+${report.score_delta}`
+                : report.score_delta}{" "}
               pts
             </span>
           )}
         </div>
       </div>
 
-      <div className="grid-3" style={{ marginBottom: 14 }}>
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            background: "var(--surface-alt)",
-          }}
-        >
+      <div className="grid-3" style={{ marginBottom: 16 }}>
+        <div className="metric-tile">
           <div className="muted">Keyword Coverage</div>
           <strong>{report.keyword_score}%</strong>
         </div>
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            background: "var(--surface-alt)",
-          }}
-        >
+        <div className="metric-tile">
           <div className="muted">Semantic Alignment</div>
           <strong>{report.semantic_score}%</strong>
         </div>
-        <div
-          style={{
-            padding: 10,
-            borderRadius: 8,
-            background: "var(--surface-alt)",
-          }}
-        >
+        <div className="metric-tile">
           <div className="muted">Format &amp; PDF Parseability</div>
           <strong>
             {report.format_score}%

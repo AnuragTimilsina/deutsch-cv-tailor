@@ -1,4 +1,5 @@
 import React from "react";
+import { CheckCircle2, Globe2, Sparkles } from "lucide-react";
 import type { GermanCVOptions, LanguageMode, PastedJobInput } from "../types";
 
 interface Props {
@@ -14,6 +15,32 @@ interface Props {
   onAnalyze: () => void;
 }
 
+const LANGUAGE_CARDS: {
+  id: LanguageMode;
+  title: string;
+  tag: string;
+  desc: string;
+}[] = [
+  {
+    id: "both",
+    title: "German + English",
+    tag: "DE + EN",
+    desc: "Generate both a German Lebenslauf and an English ATS CV in sync.",
+  },
+  {
+    id: "de",
+    title: "German Only",
+    tag: "DE",
+    desc: "Tailored German Lebenslauf following DIN & DACH conventions.",
+  },
+  {
+    id: "en",
+    title: "English Only",
+    tag: "EN",
+    desc: "Clean international English ATS CV for tech & research roles.",
+  },
+];
+
 export const JobInputStep: React.FC<Props> = ({
   job,
   languageMode,
@@ -28,14 +55,49 @@ export const JobInputStep: React.FC<Props> = ({
 }) => {
   return (
     <div className="card">
-      <h2 style={{ marginBottom: 4 }}>2. Paste Job Description &amp; Language</h2>
-      <p className="muted" style={{ marginTop: 0 }}>
-        Paste the full job description below (German or English). Gap analysis
-        will check your Master CV + <strong>{activeSideCVCount}</strong> active
-        Side CV(s) + saved Q&amp;A memory.
-      </p>
+      <div className="row-between" style={{ marginBottom: 14 }}>
+        <div>
+          <h2>2. Paste Job Description &amp; Choose Language</h2>
+          <p className="muted" style={{ margin: 0 }}>
+            Paste any German or English job posting. Gemini will cross-check your
+            Master CV + <strong>{activeSideCVCount}</strong> active Side CV(s) +
+            Q&amp;A memory.
+          </p>
+        </div>
+        <span className="badge">
+          <Globe2 size={13} />
+          Paste-Only · Zero Scraping
+        </span>
+      </div>
 
-      <div className="grid-3" style={{ marginBottom: 14 }}>
+      {/* Modern Selectable Language Cards */}
+      <div className="mode-grid">
+        {LANGUAGE_CARDS.map((card) => {
+          const selected = languageMode === card.id;
+          return (
+            <button
+              key={card.id}
+              type="button"
+              className={`mode-card ${selected ? "selected" : ""}`}
+              onClick={() => onChangeLanguageMode(card.id)}
+            >
+              <div className="mode-card-title">
+                <span>{card.title}</span>
+                {selected ? (
+                  <CheckCircle2 size={16} color="var(--primary)" />
+                ) : (
+                  <span className="mono-tag">{card.tag}</span>
+                )}
+              </div>
+              <span className="muted" style={{ fontSize: "0.78rem" }}>
+                {card.desc}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="grid-2" style={{ marginBottom: 14 }}>
         <label className="field">
           Role Title (optional)
           <input
@@ -54,19 +116,6 @@ export const JobInputStep: React.FC<Props> = ({
             onChange={(e) => onChangeJob({ ...job, company: e.target.value })}
           />
         </label>
-        <label className="field">
-          Output CV Language
-          <select
-            value={languageMode}
-            onChange={(e) =>
-              onChangeLanguageMode(e.target.value as LanguageMode)
-            }
-          >
-            <option value="both">Both (German Lebenslauf + English CV)</option>
-            <option value="de">German only (Lebenslauf)</option>
-            <option value="en">English only (CV)</option>
-          </select>
-        </label>
       </div>
 
       <label className="field" style={{ marginBottom: 16 }}>
@@ -82,17 +131,25 @@ export const JobInputStep: React.FC<Props> = ({
       {(languageMode === "de" || languageMode === "both") && (
         <div
           style={{
-            padding: 14,
-            borderRadius: 8,
-            background: "var(--surface-alt)",
-            marginBottom: 16,
+            padding: 15,
+            borderRadius: 12,
+            background: "var(--surface-tint)",
+            border: "1px solid #c7d2fe",
+            marginBottom: 18,
           }}
         >
-          <div style={{ fontWeight: 600, marginBottom: 8 }}>
+          <div
+            style={{
+              fontWeight: 700,
+              fontSize: "0.86rem",
+              marginBottom: 8,
+              color: "var(--primary)",
+            }}
+          >
             German Lebenslauf LaTeX Options
           </div>
           <div className="row" style={{ gap: 18 }}>
-            <label className="row" style={{ fontSize: "0.88rem" }}>
+            <label className="row" style={{ fontSize: "0.86rem" }}>
               <input
                 type="checkbox"
                 checked={germanOptions.include_signature_block}
@@ -103,9 +160,9 @@ export const JobInputStep: React.FC<Props> = ({
                   })
                 }
               />
-              Include Ort, Datum &amp; Signature Footer
+              Ort, Datum &amp; Signature Footer
             </label>
-            <label className="row" style={{ fontSize: "0.88rem" }}>
+            <label className="row" style={{ fontSize: "0.86rem" }}>
               <input
                 type="checkbox"
                 checked={germanOptions.include_personal_details}
@@ -116,9 +173,9 @@ export const JobInputStep: React.FC<Props> = ({
                   })
                 }
               />
-              Include Birth Date / Nationality / Work Permit
+              Birth Date / Nationality / Work Permit
             </label>
-            <label className="row" style={{ fontSize: "0.88rem" }}>
+            <label className="row" style={{ fontSize: "0.86rem" }}>
               <input
                 type="checkbox"
                 checked={germanOptions.include_photo_placeholder}
@@ -129,7 +186,7 @@ export const JobInputStep: React.FC<Props> = ({
                   })
                 }
               />
-              Include Bewerbungsfoto Placeholder Box
+              Bewerbungsfoto Placeholder Box
             </label>
           </div>
         </div>
@@ -144,7 +201,10 @@ export const JobInputStep: React.FC<Props> = ({
           disabled={busy || job.description.trim().length < 20}
           onClick={onAnalyze}
         >
-          {busy ? "Analyzing Gaps with Gemini..." : "Analyze Gaps & Build Questionnaire →"}
+          <Sparkles size={15} />
+          {busy
+            ? "Analyzing Gaps..."
+            : "Analyze Gaps & Build Questionnaire →"}
         </button>
       </div>
     </div>

@@ -562,27 +562,31 @@ export default function App() {
               className={`step-pill ${step === 1 ? "active" : ""}`}
               onClick={() => setStep(1)}
             >
-              1. Master &amp; Side CVs
+              <span className="step-num">1</span>
+              Master &amp; Side CVs
             </button>
             <button
               className={`step-pill ${step === 2 ? "active" : ""}`}
               onClick={() => setStep(2)}
             >
-              2. Paste JD &amp; Language
+              <span className="step-num">2</span>
+              Job &amp; Language
             </button>
             <button
               className={`step-pill ${step === 3 ? "active" : ""}`}
               disabled={!analysis}
               onClick={() => analysis && setStep(3)}
             >
-              3. Gap Questionnaire
+              <span className="step-num">3</span>
+              Gap Q&amp;A
             </button>
             <button
               className={`step-pill ${step === 4 ? "active" : ""}`}
               disabled={!tailorResult}
               onClick={() => tailorResult && setStep(4)}
             >
-              4. CV Preview &amp; ATS
+              <span className="step-num">4</span>
+              CV &amp; ATS
             </button>
           </div>
 
