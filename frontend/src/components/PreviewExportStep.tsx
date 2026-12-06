@@ -50,7 +50,7 @@ export const PreviewExportStep: React.FC<Props> = ({
   const [activeLang, setActiveLang] = useState<SingleLanguage>(
     availableLangs[0] || "de"
   );
-  const [viewMode, setViewMode] = useState<"latex" | "pdf">("latex");
+  const [viewMode, setViewMode] = useState<"pdf" | "latex">("pdf");
   const [isEditingLatex, setIsEditingLatex] = useState(false);
   const [editedLatex, setEditedLatex] = useState<Record<string, string>>({});
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
@@ -77,18 +77,18 @@ export const PreviewExportStep: React.FC<Props> = ({
     };
   }, [pdfUrl]);
 
-  // Sync fresh LaTeX sources after ATS optimization or new tailoring run
+  // Sync fresh LaTeX sources after ATS optimization or new tailoring run, and default to Full PDF Preview
   useEffect(() => {
     setEditedLatex({});
     setPdfDirty(false);
     setCompileError(null);
+    setViewMode("pdf");
+    setIsEditingLatex(false);
+    setPdfUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
     if (optimizationRevision > 0) {
-      setViewMode("latex");
-      setIsEditingLatex(false);
-      setPdfUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return null;
-      });
       previewCardRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "start",
@@ -155,6 +155,29 @@ export const PreviewExportStep: React.FC<Props> = ({
     },
     [result.application_id]
   );
+
+  // Automatically load the compiled PDF when landing on Full PDF Preview (never runs while editing LaTeX)
+  useEffect(() => {
+    if (
+      viewMode === "pdf" &&
+      !isEditingLatex &&
+      !pdfUrl &&
+      !compileError &&
+      !exporting &&
+      currentTex.trim()
+    ) {
+      void compileManual(currentTex, activeLang);
+    }
+  }, [
+    viewMode,
+    isEditingLatex,
+    pdfUrl,
+    compileError,
+    exporting,
+    currentTex,
+    activeLang,
+    compileManual,
+  ]);
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -384,16 +407,9 @@ export const PreviewExportStep: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Clean 2-tab View Bar: LaTeX Source (.tex) | Full PDF Preview */}
+        {/* Clean 2-tab View Bar: Full PDF Preview (default) | LaTeX Source (.tex) */}
         <div className="row-between" style={{ marginBottom: 12 }}>
           <div className="row">
-            <button
-              className={`btn ${viewMode === "latex" ? "primary" : ""}`}
-              onClick={() => setViewMode("latex")}
-            >
-              <Code2 size={15} />
-              LaTeX Source (.tex)
-            </button>
             <button
               className={`btn ${viewMode === "pdf" ? "primary" : ""}`}
               disabled={exporting}
@@ -403,6 +419,13 @@ export const PreviewExportStep: React.FC<Props> = ({
               {exporting && viewMode === "pdf"
                 ? "Compiling PDF..."
                 : "Full PDF Preview"}
+            </button>
+            <button
+              className={`btn ${viewMode === "latex" ? "primary" : ""}`}
+              onClick={() => setViewMode("latex")}
+            >
+              <Code2 size={15} />
+              LaTeX Source (.tex)
             </button>
           </div>
         </div>
