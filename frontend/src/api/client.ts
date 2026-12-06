@@ -183,13 +183,15 @@ export async function analyzeJob(
     master_cv: MasterCV;
     language_mode: LanguageMode;
   },
-  session: SessionGeminiConfig
+  session: SessionGeminiConfig,
+  signal?: AbortSignal
 ): Promise<AnalyzeResponse> {
   return handleJson<AnalyzeResponse>(
     await fetch("/api/analyze", {
       method: "POST",
       headers: buildHeaders(session),
       body: JSON.stringify(payload),
+      signal,
     })
   );
 }
@@ -206,13 +208,15 @@ export async function tailorCV(
     baseline_ats_score: number;
     german_options: GermanCVOptions;
   },
-  session: SessionGeminiConfig
+  session: SessionGeminiConfig,
+  signal?: AbortSignal
 ): Promise<TailorResponse> {
   return handleJson<TailorResponse>(
     await fetch("/api/tailor", {
       method: "POST",
       headers: buildHeaders(session),
       body: JSON.stringify(payload),
+      signal,
     })
   );
 }
@@ -247,13 +251,15 @@ export async function optimizeATS(
     baseline_score?: number | null;
     german_options: GermanCVOptions;
   },
-  session: SessionGeminiConfig
+  session: SessionGeminiConfig,
+  signal?: AbortSignal
 ): Promise<ATSOptimizeResponse> {
   return handleJson<ATSOptimizeResponse>(
     await fetch("/api/ats-optimize", {
       method: "POST",
       headers: buildHeaders(session),
       body: JSON.stringify(payload),
+      signal,
     })
   );
 }

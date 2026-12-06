@@ -25,6 +25,10 @@ import {
   MasterProfileStep,
   type ImportProgressState,
 } from "./components/MasterProfileStep";
+import {
+  PipelineProgressCard,
+  type PipelineTaskState,
+} from "./components/PipelineProgressCard";
 import { PreviewExportStep } from "./components/PreviewExportStep";
 import { QuestionnaireStep } from "./components/QuestionnaireStep";
 import { SettingsModal } from "./components/SettingsModal";
@@ -115,6 +119,9 @@ export default function App() {
 
   const [importProgress, setImportProgress] =
     useState<ImportProgressState | null>(null);
+  const [pipelineTask, setPipelineTask] = useState<PipelineTaskState | null>(
+    null
+  );
   const [uploadedSource, setUploadedSource] = useState<{
     filename: string;
     isPdf: boolean;
@@ -122,6 +129,7 @@ export default function App() {
     textContent?: string;
   } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
+  const taskAbortRef = useRef<AbortController | null>(null);
 
   const refreshLogs = async () => {
     try {
@@ -309,88 +317,191 @@ export default function App() {
       await refreshProfileAndApps();
     });
 
-  const handleAnalyze = () =>
-    wrap(async () => {
-      const res = await analyzeJob(
-        { job, master_cv: masterCV, language_mode: languageMode },
-        session
-      );
-      setAnalysis(res);
-      setAnswers(
-        res.questions.map((q) => ({
-          question_id: q.id,
-          question: q.question,
-          answer: "",
-          target_requirement: q.target_requirement,
-        }))
-      );
-      await refreshProfileAndApps();
-      setStep(3);
+  const handleCancelPipeline = () => {
+    taskAbortRef.current?.abort();
+    taskAbortRef.current = null;
+    setPipelineTask(null);
+    setBusy(false);
+  };
+
+  const runWithPipeline = async (
+    config: {
+      title: string;
+      subtitle: string;
+      stages: [string, string, string, string];
+      stageTimings?: [number, number, number];
+    },
+    fn: (signal: AbortSignal) => Promise<void>
+  ) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+
+    const controller = new AbortController();
+    taskAbortRef.current = controller;
+
+    setPipelineTask({
+      title: config.title,
+      subtitle: config.subtitle,
+      stages: config.stages,
+      stage: 1,
+      elapsedSeconds: 0,
     });
+
+    const [t2, t3, t4] = config.stageTimings ?? [2, 6, 12];
+    const startMs = Date.now();
+    const timer = window.setInterval(() => {
+      const elapsed = Math.floor((Date.now() - startMs) / 1000);
+      setPipelineTask((prev) => {
+        if (!prev) return null;
+        const stage: 1 | 2 | 3 | 4 =
+          elapsed < t2 ? 1 : elapsed < t3 ? 2 : elapsed < t4 ? 3 : 4;
+        return { ...prev, elapsedSeconds: elapsed, stage };
+      });
+    }, 500);
+
+    try {
+      await fn(controller.signal);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setNotice("Operation cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : "Operation failed");
+        setLogsOpen(true);
+      }
+    } finally {
+      window.clearInterval(timer);
+      taskAbortRef.current = null;
+      setPipelineTask(null);
+      setBusy(false);
+      void refreshLogs();
+    }
+  };
+
+  const handleAnalyze = () =>
+    runWithPipeline(
+      {
+        title: "Analyzing Job Description & Skill Gaps",
+        subtitle: `Comparing Master CV + ${sideCVs.filter((s) => s.active).length} Side CV(s) against pasted JD`,
+        stages: [
+          "Parsing job requirements",
+          "Checking Master & Side CVs",
+          "Computing baseline ATS",
+          "Drafting gap questions",
+        ],
+        stageTimings: [2, 5, 9],
+      },
+      async (signal) => {
+        const res = await analyzeJob(
+          { job, master_cv: masterCV, language_mode: languageMode },
+          session,
+          signal
+        );
+        setAnalysis(res);
+        setAnswers(
+          res.questions.map((q) => ({
+            question_id: q.id,
+            question: q.question,
+            answer: "",
+            target_requirement: q.target_requirement,
+          }))
+        );
+        await refreshProfileAndApps();
+        setStep(3);
+      }
+    );
 
   const handleTailor = () =>
-    wrap(async () => {
-      if (!analysis) return;
-      const res = await tailorCV(
-        {
-          application_id: analysis.application_id,
-          job,
-          job_requirements: analysis.job_requirements,
-          language_mode: languageMode,
-          master_cv: masterCV,
-          answers,
-          save_answers_to_memory: saveToMemory,
-          baseline_ats_score: analysis.baseline_ats_score,
-          german_options: germanOptions,
-        },
-        session
-      );
-      setTailorResult(res);
-      await refreshProfileAndApps();
-      setStep(4);
-    });
+    runWithPipeline(
+      {
+        title: `Generating Tailored CV (${languageMode.toUpperCase()})`,
+        subtitle: "Grounded Gemini tailoring, LaTeX rendering & final ATS audit",
+        stages: [
+          "Merging Q&A & Side CVs",
+          `Tailoring CV (${languageMode.toUpperCase()})`,
+          "Rendering LaTeX & PDF",
+          "Running final ATS audit",
+        ],
+        stageTimings: [2, 7, 14],
+      },
+      async (signal) => {
+        if (!analysis) return;
+        const res = await tailorCV(
+          {
+            application_id: analysis.application_id,
+            job,
+            job_requirements: analysis.job_requirements,
+            language_mode: languageMode,
+            master_cv: masterCV,
+            answers,
+            save_answers_to_memory: saveToMemory,
+            baseline_ats_score: analysis.baseline_ats_score,
+            german_options: germanOptions,
+          },
+          session,
+          signal
+        );
+        setTailorResult(res);
+        await refreshProfileAndApps();
+        setStep(4);
+      }
+    );
 
   const handleOptimizeATS = (lang: SingleLanguage, acceptedIds: string[]) =>
-    wrap(async () => {
-      if (!analysis || !tailorResult) return;
-      const currentCV = tailorResult.tailored_cvs[lang];
-      const currentReport = tailorResult.ats_reports[lang];
-      if (!currentCV || !currentReport) return;
+    runWithPipeline(
+      {
+        title: `Optimizing ${lang.toUpperCase()} CV for ATS`,
+        subtitle: `Applying ${acceptedIds.length} approved suggestion(s) & re-compiling LaTeX`,
+        stages: [
+          "Applying approved edits",
+          "Tightening ATS keywords",
+          "Re-compiling LaTeX PDF",
+          "Refreshing ATS score",
+        ],
+        stageTimings: [2, 6, 11],
+      },
+      async (signal) => {
+        if (!analysis || !tailorResult) return;
+        const currentCV = tailorResult.tailored_cvs[lang];
+        const currentReport = tailorResult.ats_reports[lang];
+        if (!currentCV || !currentReport) return;
 
-      const opt = await optimizeATS(
-        {
-          application_id: tailorResult.application_id,
-          job_requirements: analysis.job_requirements,
-          master_cv: masterCV,
-          tailored_cv: currentCV,
-          accepted_suggestion_ids: acceptedIds,
-          all_suggestions: currentReport.suggestions,
-          baseline_score: analysis.baseline_ats_score,
-          german_options: germanOptions,
-        },
-        session
-      );
+        const opt = await optimizeATS(
+          {
+            application_id: tailorResult.application_id,
+            job_requirements: analysis.job_requirements,
+            master_cv: masterCV,
+            tailored_cv: currentCV,
+            accepted_suggestion_ids: acceptedIds,
+            all_suggestions: currentReport.suggestions,
+            baseline_score: analysis.baseline_ats_score,
+            german_options: germanOptions,
+          },
+          session,
+          signal
+        );
 
-      setTailorResult({
-        ...tailorResult,
-        tailored_cvs: {
-          ...tailorResult.tailored_cvs,
-          [lang]: opt.tailored_cv,
-        },
-        latex_sources: {
-          ...tailorResult.latex_sources,
-          [lang]: opt.latex_source,
-        },
-        ats_reports: {
-          ...tailorResult.ats_reports,
-          [lang]: opt.ats_report,
-        },
-      });
-      await refreshProfileAndApps();
-      setNotice(
-        `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%`
-      );
-    });
+        setTailorResult({
+          ...tailorResult,
+          tailored_cvs: {
+            ...tailorResult.tailored_cvs,
+            [lang]: opt.tailored_cv,
+          },
+          latex_sources: {
+            ...tailorResult.latex_sources,
+            [lang]: opt.latex_source,
+          },
+          ats_reports: {
+            ...tailorResult.ats_reports,
+            [lang]: opt.ats_report,
+          },
+        });
+        await refreshProfileAndApps();
+        setNotice(
+          `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%`
+        );
+      }
+    );
 
   const handleLoadApplication = (appId: string) =>
     wrap(async () => {
@@ -504,6 +615,13 @@ export default function App() {
           onClear={() => void handleClearLogs()}
           onClose={() => setLogsOpen(false)}
         />
+
+        {pipelineTask && (
+          <PipelineProgressCard
+            task={pipelineTask}
+            onCancel={handleCancelPipeline}
+          />
+        )}
 
         {error && <div className="alert error">{error}</div>}
         {notice && <div className="alert info">{notice}</div>}
