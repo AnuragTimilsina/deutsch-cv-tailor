@@ -64,6 +64,10 @@ h4 {
 
 /* Dark Obsidian Studio Sidebar */
 .sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow: hidden;
   background: var(--sidebar-bg);
   background-image: radial-gradient(
     circle at 0% 0%,
@@ -75,7 +79,25 @@ h4 {
   padding: 22px 16px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 16px;
+}
+
+.sidebar-history {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+@media (max-width: 980px) {
+  .sidebar {
+    position: static;
+    height: auto;
+    overflow: visible;
+  }
 }
 
 .brand {

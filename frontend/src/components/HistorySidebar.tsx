@@ -36,7 +36,7 @@ export const HistorySidebar: React.FC<Props> = ({
         New Application
       </button>
 
-      <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="sidebar-history">
         <div className="row-between">
           <span
             className="muted"
