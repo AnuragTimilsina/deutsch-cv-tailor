@@ -1,7 +1,13 @@
-# Deutsch CV Tailor
+<p align="center">
+  <img src="./frontend/public/logo.svg" alt="Deutsch CV Tailor Logo" width="96" height="96" />
+</p>
 
-[![CI](https://github.com/AnuragTimilsina/deutsch-cv-tailor/actions/workflows/ci.yml/badge.svg)](https://github.com/AnuragTimilsina/deutsch-cv-tailor/actions/workflows/ci.yml)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](./LICENSE)
+<h1 align="center">Deutsch CV Tailor</h1>
+
+<p align="center">
+  <a href="https://github.com/AnuragTimilsina/deutsch-cv-tailor/actions/workflows/ci.yml"><img src="https://github.com/AnuragTimilsina/deutsch-cv-tailor/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT" /></a>
+</p>
 
 An open-source AI CV tailoring studio and portable AI skill (`SKILL.md`) built for the German and international job markets.
 
