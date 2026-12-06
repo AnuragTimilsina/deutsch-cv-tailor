@@ -383,5 +383,9 @@ def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
         logs_resp = client.get("/api/logs")
         assert logs_resp.status_code == 200
         assert isinstance(logs_resp.json(), list)
+
+        tpl_resp = client.get("/api/templates")
+        assert tpl_resp.status_code == 200
+        assert any(t["id"] == "ats_classic" for t in tpl_resp.json())
     finally:
         app.dependency_overrides.clear()
