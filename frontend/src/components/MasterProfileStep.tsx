@@ -41,6 +41,7 @@ interface Props {
   onCancelImport: () => void;
   onUpdateMasterCV: (cv: MasterCV) => void;
   onSaveMasterCV: () => void;
+  onClearMasterCV: () => void;
   onImportFile: (file: File) => void;
   onUploadSideCV: (label: string, file: File) => void;
   onCreateSideCVText: (label: string, content: string) => void;
@@ -76,6 +77,7 @@ export const MasterProfileStep: React.FC<Props> = ({
   onCancelImport,
   onUpdateMasterCV,
   onSaveMasterCV,
+  onClearMasterCV,
   onImportFile,
   onUploadSideCV,
   onCreateSideCVText,
@@ -238,13 +240,12 @@ export const MasterProfileStep: React.FC<Props> = ({
   return (
     <div>
       <div className="card">
-        <div className="row-between" style={{ marginBottom: 14 }}>
+        <div className="row-between" style={{ marginBottom: 12 }}>
           <div>
             <h2>1. Master CV Extraction Workbench</h2>
             <span className="muted">
-              Drop any PDF (LaTeX, Word, Canva, Figma, or scanned) or{" "}
-              <code>.tex</code> file — Gemini extracts it into verified
-              structured entities.
+              Drop any PDF or <code>.tex</code> file — Gemini extracts it into
+              editable structured cards.
             </span>
           </div>
           <div className="row">
@@ -259,6 +260,16 @@ export const MasterProfileStep: React.FC<Props> = ({
                   : "Show Source Preview"}
               </button>
             )}
+            {hasStructuredData && (
+              <button
+                className="btn danger"
+                disabled={busy}
+                onClick={onClearMasterCV}
+              >
+                <Trash2 size={15} />
+                Clear CV
+              </button>
+            )}
             <button
               className="btn primary"
               disabled={busy}
@@ -268,6 +279,16 @@ export const MasterProfileStep: React.FC<Props> = ({
               Save Master CV
             </button>
           </div>
+        </div>
+
+        {/* Short, to-the-point explanation of what a Master CV is */}
+        <div className="alert info" style={{ marginBottom: 16 }}>
+          <span>
+            <strong>What is a Master CV?</strong> Your complete source of truth
+            (all roles, degrees, projects, publications, and skills). For every
+            job you paste, Deutsch CV Tailor selects and adapts only the most
+            relevant verified facts from here — never inventing experience.
+          </span>
         </div>
 
         {importProgress?.active ? (
@@ -463,7 +484,10 @@ export const MasterProfileStep: React.FC<Props> = ({
                 ) : viewTab === "form" ? (
                   renderQuickForm()
                 ) : (
-                  <ExtractedProfileCards masterCV={masterCV} />
+                  <ExtractedProfileCards
+                    masterCV={masterCV}
+                    onChange={onUpdateMasterCV}
+                  />
                 )}
               </div>
             </div>
@@ -488,7 +512,10 @@ export const MasterProfileStep: React.FC<Props> = ({
         ) : viewTab === "form" || !hasStructuredData ? (
           renderQuickForm()
         ) : (
-          <ExtractedProfileCards masterCV={masterCV} />
+          <ExtractedProfileCards
+            masterCV={masterCV}
+            onChange={onUpdateMasterCV}
+          />
         )}
       </div>
 

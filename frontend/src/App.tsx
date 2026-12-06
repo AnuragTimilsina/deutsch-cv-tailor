@@ -215,6 +215,17 @@ export default function App() {
       setNotice("Master CV saved locally.");
     });
 
+  const handleClearMaster = () =>
+    wrap(async () => {
+      setMasterCV(EMPTY_CV);
+      if (uploadedSource?.objectUrl) {
+        URL.revokeObjectURL(uploadedSource.objectUrl);
+      }
+      setUploadedSource(null);
+      await saveMasterCV(EMPTY_CV);
+      setNotice("Master CV cleared.");
+    });
+
   const handleCancelImport = () => {
     importAbortRef.current?.abort();
     importAbortRef.current = null;
@@ -684,6 +695,7 @@ export default function App() {
             onCancelImport={handleCancelImport}
             onUpdateMasterCV={setMasterCV}
             onSaveMasterCV={handleSaveMaster}
+            onClearMasterCV={handleClearMaster}
             onImportFile={handleImportMaster}
             onUploadSideCV={handleUploadSideCV}
             onCreateSideCVText={handleCreateSideCVText}
