@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   Code2,
+  CornerDownRight,
   Download,
   Eye,
   Loader2,
@@ -9,7 +11,12 @@ import {
   RefreshCw,
   RotateCcw,
 } from "lucide-react";
-import { compileLatexBlob, exportCVBlob } from "../api/client";
+import {
+  compileLatexBlob,
+  exportCVBlob,
+  LatexCompileError,
+  type LatexCompileErrorInfo,
+} from "../api/client";
 import type {
   ATSScoreReport,
   GermanCVOptions,
@@ -17,6 +24,10 @@ import type {
   TailorResponse,
 } from "../types";
 import { ATSScorePanel } from "./ATSScorePanel";
+import {
+  LatexCodeEditor,
+  type LatexCodeEditorHandle,
+} from "./LatexCodeEditor";
 
 interface Props {
   result: TailorResponse;
@@ -44,10 +55,13 @@ export const PreviewExportStep: React.FC<Props> = ({
   const [editedLatex, setEditedLatex] = useState<Record<string, string>>({});
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
   const [pdfDirty, setPdfDirty] = useState(false);
-  const [pdfError, setPdfError] = useState<string | null>(null);
+  const [compileError, setCompileError] =
+    useState<LatexCompileErrorInfo | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
   const previewCardRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<LatexCodeEditorHandle | null>(null);
   const compileAbortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
@@ -67,6 +81,7 @@ export const PreviewExportStep: React.FC<Props> = ({
   useEffect(() => {
     setEditedLatex({});
     setPdfDirty(false);
+    setCompileError(null);
     if (optimizationRevision > 0) {
       setViewMode("latex");
       setIsEditingLatex(false);
@@ -96,7 +111,8 @@ export const PreviewExportStep: React.FC<Props> = ({
       compileAbortRef.current = controller;
 
       setExporting(true);
-      setPdfError(null);
+      setCompileError(null);
+      setExportError(null);
       try {
         const blob = await compileLatexBlob(
           {
@@ -115,9 +131,22 @@ export const PreviewExportStep: React.FC<Props> = ({
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
-        setPdfError(
-          err instanceof Error ? err.message : "PDF compilation failed"
-        );
+        // Stop displaying stale PDF and show full LaTeX error log inside the PDF preview pane
+        setPdfUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+        if (err instanceof LatexCompileError) {
+          setCompileError(err.info);
+        } else {
+          setCompileError({
+            message:
+              err instanceof Error ? err.message : "PDF compilation failed",
+            compiler: "unknown",
+            errorLine: null,
+            fullLog: err instanceof Error ? err.message : "",
+          });
+        }
       } finally {
         if (compileAbortRef.current === controller) {
           setExporting(false);
@@ -138,7 +167,7 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   const handleDownload = async (format: "pdf" | "tex" | "zip") => {
     setExporting(true);
-    setPdfError(null);
+    setExportError(null);
     try {
       const overrides: Record<string, string> = {};
       for (const lang of availableLangs) {
@@ -160,7 +189,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           : `cv_${activeLang}.${format}`;
       triggerDownload(blob, filename);
     } catch (err) {
-      setPdfError(err instanceof Error ? err.message : "Export failed");
+      setExportError(err instanceof Error ? err.message : "Export failed");
     } finally {
       setExporting(false);
     }
@@ -169,7 +198,7 @@ export const PreviewExportStep: React.FC<Props> = ({
   const handleOpenPdfOnly = async () => {
     setViewMode("pdf");
     setIsEditingLatex(false);
-    if (!pdfUrl || pdfDirty) {
+    if (!pdfUrl || pdfDirty || compileError) {
       await compileManual(currentTex, activeLang);
     }
   };
@@ -181,7 +210,78 @@ export const PreviewExportStep: React.FC<Props> = ({
       return next;
     });
     setPdfDirty(true);
+    setCompileError(null);
   };
+
+  const renderCompileErrorPane = (err: LatexCompileErrorInfo) => (
+    <div
+      style={{
+        height: "clamp(360px, 60vh, 580px)",
+        display: "flex",
+        flexDirection: "column",
+        background: "#160d10",
+        color: "#fecdd3",
+      }}
+    >
+      <div
+        style={{
+          padding: "14px 16px",
+          borderBottom: "1px solid rgba(244, 63, 94, 0.3)",
+          background: "rgba(220, 38, 38, 0.14)",
+        }}
+      >
+        <div className="row-between" style={{ marginBottom: 6 }}>
+          <div className="row" style={{ color: "#fda4af", fontWeight: 700 }}>
+            <AlertTriangle size={16} />
+            <span>LaTeX Compilation Failed ({err.compiler})</span>
+          </div>
+          {err.errorLine && isEditingLatex && (
+            <button
+              className="btn"
+              style={{
+                padding: "4px 10px",
+                fontSize: "0.78rem",
+                background: "rgba(255,255,255,0.1)",
+                borderColor: "rgba(253,164,175,0.4)",
+                color: "#fff",
+              }}
+              onClick={() => editorRef.current?.jumpToLine(err.errorLine!)}
+            >
+              <CornerDownRight size={13} />
+              Jump to Line {err.errorLine}
+            </button>
+          )}
+        </div>
+        <div
+          style={{
+            fontSize: "0.86rem",
+            color: "#fff1f2",
+            fontFamily: '"JetBrains Mono", monospace',
+          }}
+        >
+          {err.message}
+        </div>
+      </div>
+
+      <pre
+        style={{
+          flex: 1,
+          margin: 0,
+          padding: 14,
+          overflow: "auto",
+          fontFamily:
+            '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+          fontSize: "0.76rem",
+          lineHeight: 1.55,
+          color: "#fca5a5",
+          whiteSpace: "pre-wrap",
+          wordBreak: "break-word",
+        }}
+      >
+        {err.fullLog || err.message}
+      </pre>
+    </div>
+  );
 
   return (
     <div>
@@ -241,6 +341,7 @@ export const PreviewExportStep: React.FC<Props> = ({
               onClick={() => {
                 setActiveLang(lang);
                 setPdfDirty(true);
+                setCompileError(null);
                 setPdfUrl((prev) => {
                   if (prev) URL.revokeObjectURL(prev);
                   return null;
@@ -306,9 +407,9 @@ export const PreviewExportStep: React.FC<Props> = ({
           </div>
         </div>
 
-        {pdfError && <div className="alert error">{pdfError}</div>}
+        {exportError && <div className="alert error">{exportError}</div>}
 
-        {/* LaTeX Source View: Full Source by default; clicking Edit opens Side-by-Side with manual Recompile */}
+        {/* LaTeX Source View: Full Syntax-Highlighted Source by default; Edit opens Side-by-Side VS Code Editor + PDF/Error Console */}
         {viewMode === "latex" ? (
           isEditingLatex ? (
             <div className="workbench-split" style={{ marginBottom: 0 }}>
@@ -349,28 +450,32 @@ export const PreviewExportStep: React.FC<Props> = ({
                     </button>
                   </div>
                 </div>
-                <textarea
-                  className="latex-editor-area"
+                <LatexCodeEditor
+                  ref={editorRef}
                   value={currentTex}
-                  onChange={(e) => {
+                  compilerError={compileError}
+                  onChange={(nextVal) => {
                     setEditedLatex((prev) => ({
                       ...prev,
-                      [activeLang]: e.target.value,
+                      [activeLang]: nextVal,
                     }));
                     setPdfDirty(true);
                   }}
-                  spellCheck={false}
                 />
               </div>
 
               <div className="workbench-pane">
                 <div className="workbench-pane-header">
-                  <span>PDF Preview</span>
+                  <span>
+                    {compileError ? "LaTeX Compiler Error Log" : "PDF Preview"}
+                  </span>
                   {exporting ? (
                     <span className="badge partial">
                       <Loader2 size={12} className="spin" />
                       Compiling...
                     </span>
+                  ) : compileError ? (
+                    <span className="badge missing">Compile Error</span>
                   ) : pdfDirty ? (
                     <span className="badge partial">
                       Unsaved edits — click Recompile
@@ -381,7 +486,9 @@ export const PreviewExportStep: React.FC<Props> = ({
                     <span className="mono-tag">Not compiled yet</span>
                   )}
                 </div>
-                {pdfUrl ? (
+                {compileError ? (
+                  renderCompileErrorPane(compileError)
+                ) : pdfUrl ? (
                   <iframe
                     className="pdf-frame"
                     src={pdfUrl}
@@ -440,11 +547,31 @@ export const PreviewExportStep: React.FC<Props> = ({
                   Edit
                 </button>
               </div>
-              <pre className="code-box" style={{ borderRadius: 0 }}>
-                {currentTex}
-              </pre>
+              <LatexCodeEditor
+                value={currentTex}
+                readOnly
+                compilerError={compileError}
+              />
             </div>
           )
+        ) : compileError ? (
+          <div className="workbench-pane">
+            <div className="workbench-pane-header">
+              <span>LaTeX Compiler Error Log</span>
+              <button
+                className="btn primary"
+                style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                onClick={() => {
+                  setViewMode("latex");
+                  setIsEditingLatex(true);
+                }}
+              >
+                <Pencil size={13} />
+                Fix in LaTeX Editor
+              </button>
+            </div>
+            {renderCompileErrorPane(compileError)}
+          </div>
         ) : pdfUrl ? (
           <iframe
             className="pdf-frame"

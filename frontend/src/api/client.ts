@@ -290,6 +290,22 @@ export async function exportCVBlob(payload: {
   return await res.blob();
 }
 
+export interface LatexCompileErrorInfo {
+  message: string;
+  compiler: string;
+  errorLine: number | null;
+  fullLog: string;
+}
+
+export class LatexCompileError extends Error {
+  info: LatexCompileErrorInfo;
+  constructor(info: LatexCompileErrorInfo) {
+    super(info.message);
+    this.name = "LatexCompileError";
+    this.info = info;
+  }
+}
+
 export async function compileLatexBlob(
   payload: {
     application_id?: string;
@@ -305,14 +321,32 @@ export async function compileLatexBlob(
     signal,
   });
   if (!res.ok) {
-    let detail = `LaTeX compilation failed (${res.status})`;
+    let info: LatexCompileErrorInfo = {
+      message: `LaTeX compilation failed (${res.status})`,
+      compiler: "unknown",
+      errorLine: null,
+      fullLog: "",
+    };
     try {
       const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
+      if (body?.detail && typeof body.detail === "object") {
+        info = {
+          message: String(body.detail.message || info.message),
+          compiler: String(body.detail.compiler || "unknown"),
+          errorLine:
+            typeof body.detail.error_line === "number"
+              ? body.detail.error_line
+              : null,
+          fullLog: String(body.detail.full_log || ""),
+        };
+      } else if (body?.detail) {
+        info.message = String(body.detail);
+        info.fullLog = String(body.detail);
+      }
     } catch {
-      // ignore
+      // ignore parse failure
     }
-    throw new Error(detail);
+    throw new LatexCompileError(info);
   }
   return await res.blob();
 }

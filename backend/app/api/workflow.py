@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import uuid
 import zipfile
 
@@ -234,6 +235,35 @@ def export_cv(
     )
 
 
+def _extract_latex_error_info(log: str, compiler: str | None) -> dict[str, object]:
+    """Extract summary message, line number, and full compiler log for UI debugging."""
+    error_line: int | None = None
+    summary = ""
+
+    m_file = re.search(r"error:\s*cv\.tex:(\d+):\s*(.+)", log)
+    if m_file:
+        error_line = int(m_file.group(1))
+        summary = f"Line {error_line}: {m_file.group(2).strip()}"
+    else:
+        m_bang = re.search(r"^!\s*(.+)$", log, flags=re.MULTILINE)
+        m_line = re.search(r"^l\.(\d+)\b", log, flags=re.MULTILINE)
+        if m_line:
+            error_line = int(m_line.group(1))
+        if m_bang:
+            prefix = f"Line {error_line}: " if error_line else ""
+            summary = f"{prefix}{m_bang.group(1).strip()}"
+
+    if not summary:
+        summary = f"LaTeX compilation failed ({compiler or 'no compiler'})."
+
+    return {
+        "message": summary,
+        "compiler": compiler or "unknown",
+        "error_line": error_line,
+        "full_log": log[:16000],
+    }
+
+
 @router.post("/export/compile-tex")
 def compile_custom_tex(
     payload: CompileLatexRequest,
@@ -243,7 +273,7 @@ def compile_custom_tex(
     if not compiled.success or not compiled.pdf_bytes:
         raise HTTPException(
             status_code=422,
-            detail=f"LaTeX compile error ({compiled.compiler_used or 'no compiler'}): {compiled.log[:500]}",
+            detail=_extract_latex_error_info(compiled.log, compiled.compiler_used),
         )
     if payload.application_id:
         try:
