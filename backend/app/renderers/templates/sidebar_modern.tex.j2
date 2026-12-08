@@ -1,4 +1,4 @@
-\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget with context}
 \documentclass[10pt,a4paper]{article}
 
 \usepackage{iftex}
@@ -45,10 +45,10 @@
 
 % --- Two-Column Modern Sidebar (AltaCV Inspired) ---
 \noindent
-\colorbox{sidebarbg}{%
-\begin{minipage}[t][26.5cm][t]{0.29\textwidth}
-  \vspace{6pt}
-  \hspace{6pt}\begin{minipage}{0.92\linewidth}
+{\setlength{\fboxsep}{0pt}\colorbox{sidebarbg}{%
+\begin{minipage}[t][26.2cm][t]{0.30\textwidth}
+  \vspace{8pt}
+  \hspace{8pt}\begin{minipage}{0.88\linewidth}
     \BLOCK{if show_photo_box}
     \begin{center}
       \VAR{render_photo_widget(2.8, 3.5, 1.45)}
@@ -90,8 +90,8 @@
     \BLOCK{if cv.languages}
     \sideheading{\VAR{labels.languages}}
     {\footnotesize
-      \BLOCK{for lang in cv.languages}
-        \textbf{\VAR{lang.language | tex}} \hfill \textcolor{muted}{\VAR{lang.level | tex}}\\[2pt]
+      \BLOCK{for spoken in cv.languages}
+        \textbf{\VAR{spoken.language | tex}} \hfill \textcolor{muted}{\VAR{spoken.level | tex}}\\[2pt]
       \BLOCK{endfor}
     }
     \BLOCK{endif}
@@ -111,7 +111,7 @@
     \BLOCK{endif}
   \end{minipage}
 \end{minipage}%
-}%
+}}%
 \hfill
 \begin{minipage}[t]{0.66\textwidth}
   \BLOCK{if cv.summary}

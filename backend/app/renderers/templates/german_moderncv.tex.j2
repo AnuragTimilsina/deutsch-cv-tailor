@@ -1,4 +1,4 @@
-\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget with context}
 \documentclass[10.5pt,a4paper]{article}
 
 \usepackage{iftex}
@@ -13,7 +13,6 @@
 \usepackage{enumitem}
 \usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
-\usepackage{tabularx}
 \BLOCK{if show_real_photo}
 \usepackage{graphicx}
 \BLOCK{if use_tikz_photo}
@@ -30,20 +29,26 @@
 
 \setlist[itemize]{leftmargin=1.15em, itemsep=1.5pt, topsep=2pt, parsep=0pt}
 
-% Classic German ModernCV section bar + colored heading
+% Classic German ModernCV section bar + colored heading (pure LaTeX minipages, zero extra table packages)
 \newcommand{\cvsection}[1]{%
   \vspace{9pt}%
-  \noindent\begin{tabularx}{\textwidth}{@{}p{3.1cm}@{\hspace{0.45cm}}X@{}}
-    \textcolor{accent}{\rule{3.0cm}{3.2pt}} & {\large\bfseries\color{accent} #1}
-  \end{tabularx}%
-  \vspace{3pt}%
+  \noindent\begin{minipage}[c]{3.1cm}%
+    \raggedleft\textcolor{accent}{\rule{3.0cm}{3.2pt}}%
+  \end{minipage}\hspace{0.45cm}%
+  \begin{minipage}[c]{\dimexpr\textwidth-3.55cm\relax}%
+    {\large\bfseries\color{accent} #1}%
+  \end{minipage}\par%
+  \vspace{4pt}%
 }
 
 \newcommand{\cventry}[2]{%
-  \noindent\begin{tabularx}{\textwidth}{@{}p{3.1cm}@{\hspace{0.45cm}}X@{}}
-    {\small\color{muted}\raggedleft\arraybackslash #1} & {#2}
-  \end{tabularx}%
-  \vspace{4pt}%
+  \noindent\begin{minipage}[t]{3.1cm}%
+    \raggedleft{\small\color{muted} #1}%
+  \end{minipage}\hspace{0.45cm}%
+  \begin{minipage}[t]{\dimexpr\textwidth-3.55cm\relax}%
+    #2%
+  \end{minipage}\par%
+  \vspace{5pt}%
 }
 
 \begin{document}

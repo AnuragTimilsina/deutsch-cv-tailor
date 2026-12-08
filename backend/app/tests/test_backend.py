@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from PIL import Image
 from pypdf import PdfReader
 
 from app.api.deps import get_gemini_service, get_store
@@ -22,6 +24,7 @@ from app.schemas.cv import (
     ExperienceItem,
     GermanCVOptions,
     LanguageMode,
+    LayoutStyleOptions,
     MasterCV,
     ProjectItem,
     SideCVCreate,
@@ -33,6 +36,7 @@ from app.schemas.job import ParsedJobRequirements, PastedJobInput
 from app.schemas.workflow import GapItem, QuestionnaireQuestion
 from app.services.ats_scorer import _ATSSemanticOutput, run_ats_check
 from app.services.gap_analyzer import _GapAnalysisLLMOutput
+from app.services.photo_processor import MAX_PHOTO_BYTES, sanitize_and_normalize_photo
 from app.storage.local_store import LocalStore
 
 
@@ -399,5 +403,230 @@ def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
         tpl_resp = client.get("/api/templates")
         assert tpl_resp.status_code == 200
         assert any(t["id"] == "ats_classic" for t in tpl_resp.json())
+    finally:
+        app.dependency_overrides.clear()
+
+
+def _make_png_bytes(size=(200, 260), mode="RGBA", color=(20, 90, 180, 0)) -> bytes:
+    img = Image.new(mode, size, color)
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_photo_sanitizer_edge_cases() -> None:
+    # 1. Transparent RGBA PNG flattened onto crisp white + cropped to 600x800 baseline JPEG
+    rgba = Image.new("RGBA", (300, 400), (0, 0, 0, 0))
+    for x in range(100, 200):
+        for y in range(100, 300):
+            rgba.putpixel((x, y), (30, 60, 120, 255))
+    buf = io.BytesIO()
+    rgba.save(buf, format="PNG")
+
+    out_portrait = sanitize_and_normalize_photo(buf.getvalue(), aspect="portrait")
+    out_img = Image.open(io.BytesIO(out_portrait))
+    assert out_img.format == "JPEG"
+    assert out_img.mode == "RGB"
+    assert out_img.size == (600, 800)
+    # Top-left transparent corner should be flattened to white
+    r, g, b = out_img.getpixel((5, 5))
+    assert r > 245 and g > 245 and b > 245
+    assert len(out_img.getexif()) == 0
+
+    # 2. Square aspect produces 600x600
+    out_square = sanitize_and_normalize_photo(buf.getvalue(), aspect="square")
+    sq_img = Image.open(io.BytesIO(out_square))
+    assert sq_img.size == (600, 600)
+
+    # 3. CMYK JPEG converted cleanly to RGB
+    cmyk = Image.new("CMYK", (240, 320), (0, 50, 100, 0))
+    cmyk_buf = io.BytesIO()
+    cmyk.save(cmyk_buf, format="JPEG")
+    out_cmyk = sanitize_and_normalize_photo(cmyk_buf.getvalue(), aspect="portrait")
+    assert Image.open(io.BytesIO(out_cmyk)).mode == "RGB"
+
+    # 4. EXIF Orientation=6 (rotated phone photo) auto-transposed upright & EXIF stripped
+    phone = Image.new("RGB", (400, 300), (255, 255, 255))
+    # Draw red bar on the left side (which becomes top after 90-deg CW rotation)
+    for x in range(0, 80):
+        for y in range(0, 300):
+            phone.putpixel((x, y), (220, 20, 20))
+    exif = phone.getexif()
+    exif[274] = 6  # Orientation: Rotate 90 CW
+    phone_buf = io.BytesIO()
+    phone.save(phone_buf, format="JPEG", exif=exif)
+    out_phone = sanitize_and_normalize_photo(phone_buf.getvalue(), aspect="square")
+    phone_img = Image.open(io.BytesIO(out_phone))
+    assert len(phone_img.getexif()) == 0
+    # Top-center should now be reddish after auto-orientation
+    tr, tg, tb = phone_img.getpixel((300, 20))
+    assert tr > 180 and tg < 80
+
+    # 5. Animated GIF extracts frame 0 cleanly
+    f1 = Image.new("RGB", (180, 180), (10, 180, 40))
+    f2 = Image.new("RGB", (180, 180), (200, 10, 10))
+    gif_buf = io.BytesIO()
+    f1.save(gif_buf, format="GIF", save_all=True, append_images=[f2])
+    out_gif = sanitize_and_normalize_photo(gif_buf.getvalue(), aspect="square")
+    gif_img = Image.open(io.BytesIO(out_gif))
+    gr, gg, gb = gif_img.getpixel((300, 300))
+    assert gg > 150 and gr < 60
+
+    # 6. Rejection edge cases
+    with pytest.raises(ValueError, match="empty"):
+        sanitize_and_normalize_photo(b"")
+    with pytest.raises(ValueError, match="10 MB"):
+        sanitize_and_normalize_photo(b"x" * (MAX_PHOTO_BYTES + 1))
+    with pytest.raises(ValueError, match="SVG/HTML"):
+        sanitize_and_normalize_photo(b"<svg xmlns='http://www.w3.org/2000/svg'></svg>")
+    with pytest.raises(ValueError, match="corrupted"):
+        sanitize_and_normalize_photo(b"not-a-real-image-payload-12345")
+    with pytest.raises(ValueError, match="too small"):
+        sanitize_and_normalize_photo(_make_png_bytes(size=(32, 32), mode="RGB", color=(10, 20, 30)))
+
+
+def test_all_four_overleaf_templates_and_photo_modes() -> None:
+    cv = _sample_cv()
+    template_ids = ["ats_classic", "jakes_resume", "german_moderncv", "sidebar_modern"]
+
+    for tid in template_ids:
+        for lang in ("de", "en"):
+            for shape in ("rectangle", "rounded", "circle"):
+                tex = render_cv_latex(
+                    cv,
+                    language=lang,
+                    layout_options=LayoutStyleOptions(
+                        template_id=tid,
+                        accent_color="#0F5132",
+                        include_photo=True,
+                        photo_shape=shape,
+                    ),
+                    has_photo=True,
+                )
+                assert r"\documentclass" in tex
+                assert "15, 81, 50" in tex  # #0F5132 RGB accent
+                assert "Max Müller" in tex
+                assert r"95\%" in tex  # escaped special char
+
+                if tid == "jakes_resume":
+                    assert "profile_photo.jpg" not in tex
+                    assert r"\usepackage{tikz}" not in tex
+                else:
+                    assert r"\IfFileExists{profile_photo.jpg}" in tex
+                    if shape in ("rounded", "circle"):
+                        assert r"\usepackage{tikz}" in tex
+                    else:
+                        assert r"\usepackage{tikz}" not in tex
+
+    # When user has uploaded a photo but explicitly disables Show Photo, no placeholder should appear
+    tex_hidden = render_cv_latex(
+        cv,
+        language="de",
+        german_options=GermanCVOptions(include_photo_placeholder=True),
+        layout_options=LayoutStyleOptions(
+            template_id="ats_classic",
+            include_photo=False,
+        ),
+        has_photo=True,
+    )
+    assert "Bewerbungsfoto" not in tex_hidden
+    assert "profile_photo.jpg" not in tex_hidden
+
+
+def test_profile_photo_api_render_and_overleaf_zip_export(tmp_path: Path) -> None:
+    store = LocalStore(data_dir=tmp_path, max_side_cvs=3)
+    store.save_master_cv(_sample_cv())
+    app.dependency_overrides[get_store] = lambda: store
+
+    try:
+        client = TestClient(app)
+
+        # All 4 Overleaf templates exposed via /api/templates
+        tpl_resp = client.get("/api/templates")
+        assert tpl_resp.status_code == 200
+        tpl_ids = [t["id"] for t in tpl_resp.json()]
+        assert tpl_ids == ["ats_classic", "jakes_resume", "german_moderncv", "sidebar_modern"]
+
+        # Initially no photo saved
+        assert client.get("/api/profile").json()["has_photo"] is False
+        assert client.get("/api/profile/photo").status_code == 404
+
+        # Reject SVG upload with 400
+        bad_resp = client.post(
+            "/api/profile/photo",
+            files={"file": ("avatar.svg", b"<svg></svg>", "image/svg+xml")},
+            data={"aspect": "portrait"},
+        )
+        assert bad_resp.status_code == 400
+
+        # Upload valid RGBA PNG photo
+        png_bytes = _make_png_bytes(size=(240, 320), mode="RGBA", color=(40, 80, 140, 200))
+        up_resp = client.post(
+            "/api/profile/photo",
+            files={"file": ("headshot.png", png_bytes, "image/png")},
+            data={"aspect": "portrait"},
+        )
+        assert up_resp.status_code == 200, up_resp.text
+        assert up_resp.json()["has_photo"] is True
+        assert client.get("/api/profile").json()["has_photo"] is True
+
+        # Fetch saved photo back as baseline JPEG
+        photo_resp = client.get("/api/profile/photo")
+        assert photo_resp.status_code == 200
+        assert photo_resp.headers["content-type"].startswith("image/jpeg")
+        assert Image.open(io.BytesIO(photo_resp.content)).size == (600, 800)
+
+        # POST /api/render with german_moderncv + photo enabled
+        tailored_de = TailoredCV(language="de", cv=_sample_cv(), changelog=["Init"])
+        tailored_en = TailoredCV(language="en", cv=_sample_cv(), changelog=["Init"])
+        render_resp = client.post(
+            "/api/render",
+            json={
+                "tailored_cv": tailored_de.model_dump(),
+                "layout_options": {
+                    "template_id": "german_moderncv",
+                    "accent_color": "#6B1D2F",
+                    "include_photo": True,
+                    "photo_shape": "rounded",
+                },
+            },
+        )
+        assert render_resp.status_code == 200, render_resp.text
+        r_data = render_resp.json()
+        assert r_data["template_id"] == "german_moderncv"
+        assert r_data["photo_embedded"] is True
+        assert "107, 29, 47" in r_data["latex_source"]  # #6B1D2F RGB
+        assert r"\IfFileExists{profile_photo.jpg}" in r_data["latex_source"]
+
+        # POST /api/export format=zip bundles profile_photo.jpg + cv_de.tex + cv_en.tex
+        zip_resp = client.post(
+            "/api/export",
+            json={
+                "tailored_cvs": {
+                    "de": tailored_de.model_dump(),
+                    "en": tailored_en.model_dump(),
+                },
+                "layout_options": {
+                    "template_id": "sidebar_modern",
+                    "accent_color": "#183A63",
+                    "include_photo": True,
+                    "photo_shape": "circle",
+                },
+                "format": "zip",
+            },
+        )
+        assert zip_resp.status_code == 200, zip_resp.text
+        with zipfile.ZipFile(io.BytesIO(zip_resp.content)) as zf:
+            names = set(zf.namelist())
+            assert "cv_de.tex" in names
+            assert "cv_en.tex" in names
+            assert "profile_photo.jpg" in names
+            assert r"\IfFileExists{profile_photo.jpg}" in zf.read("cv_de.tex").decode("utf-8")
+
+        # Delete photo
+        del_resp = client.delete("/api/profile/photo")
+        assert del_resp.status_code == 200
+        assert del_resp.json()["has_photo"] is False
+        assert client.get("/api/profile/photo").status_code == 404
     finally:
         app.dependency_overrides.clear()
