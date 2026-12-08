@@ -21,10 +21,23 @@ Paste any job description, bring your **Master CV** plus up to **3 Side CVs**, a
 - **Master CV + up to 3 Side CVs:** Keep one complete Master CV and attach up to 3 specialized Side CVs (e.g. Research CV, Backend CV, German *Lebenslauf*) for richer verified context.
 - **German (`de`), English (`en`), or Both (`both`):** Generates a German *Lebenslauf* (with optional photo box, personal details, and `Ort, Datum` footer), an English ATS CV, or both in sync.
 - **Interactive Gap-Filling Questionnaire & Editable Q&A Memory:** Identifies likely unmentioned experience vs. true gaps, asks 3–6 targeted questions, and remembers editable answers for future applications.
-- **Direct LaTeX → PDF + VS Code-Style Editor:** Compiles locally via lightweight `tectonic` (or `pdflatex`/`xelatex`), opens **Full PDF Preview** by default, and includes a CodeMirror 6 LaTeX editor with syntax highlighting, live brace/environment linting, manual **Recompile**, and a full compiler error console with **Jump to Line**.
+- **4 Overleaf-Style LaTeX CV Templates & Accent Themes:** Switch layouts and 5 curated accent colors live on Step 4 without re-running AI — **ATS Classic**, **Jake's Resume**, **German ModernCV**, and **Modern Sidebar (AltaCV)** — all available in both German and English and ready for 1-click **Overleaf Bundle (`.zip`)** upload.
+- **CV Photo Studio & Edge-Case Sanitizer:** Upload and frame your portrait with an interactive drag-and-zoom cropper (`3:4 Portrait` or `1:1 Square`) from Step 1 or Step 4. Stored locally in gitignored `data/profile_photo.jpg` with automatic EXIF auto-rotation, RGBA transparency flattening, CMYK-to-sRGB conversion, EXIF/GPS stripping, and Pillow pre-masked **Rectangle / Rounded / Circle** frames (zero TikZ overhead).
+- **Fast Direct LaTeX → PDF + VS Code-Style Editor:** Compiles locally in **~0.3s** via lightweight `tectonic` (or `pdflatex`/`xelatex`) with an in-memory LRU PDF cache, an inline compile progress bar with **Cancel**, **Full PDF Preview** by default, and a Split-Screen CodeMirror 6 LaTeX editor with syntax highlighting, live brace/environment linting, live layout/photo sync, and a compiler error console with **Jump to Line**.
 - **Final ATS Score Audit & Grounded Optimization:** Audits keyword coverage, semantic alignment, and `pypdf` PDF parseability, proposing user-approvable suggestions before re-compiling.
 - **Application History & Live Diagnostics Log:** Pin, rename, and delete past applications in the sidebar, and inspect sanitized model fallbacks or compiler logs via the in-app **Diagnostics Log**.
 - **Portable AI Skill (`SKILL.md`):** Standalone Python CLI (`scripts/tailor_cli.py`) so AI coding agents can run the workflow without starting the web servers.
+
+### Overleaf-Ready CV Templates
+
+| Template | Layout | ATS | Photo Support | Best For |
+|---|---|---|---|---|
+| **ATS Classic** | Single-column, crisp ruled headings | ✅ ATS | Optional (`Rectangle` / `Rounded` / `Circle`) | General Germany & International roles |
+| **Jake's Resume** | Dense 1-page small-caps layout | ✅ ATS | Photo-free (preserves saved photo) | Tech, Big Tech, CS/ML & Startups |
+| **German ModernCV** | DACH left-date column & colored bars | ✅ ATS | Optional (`Rectangle` / `Rounded` / `Circle`) | German *Mittelstand* & Corporate roles |
+| **Modern Sidebar** | Multi-page-safe 2-column tinted sidebar | 2-Col | Optional (great with `Circle` / `Rounded`) | Design-Forward & Startup roles |
+
+> **Overleaf Export Safety:** All photo-capable templates wrap `\includegraphics` in `\IfFileExists{profile_photo.jpg}` so standalone `.tex` downloads always compile cleanly, while **Overleaf Bundle (`.zip`)** automatically packages `cv_*.tex`, compiled `.pdf` files, and the framed `profile_photo.jpg` together.
 
 ---
 
