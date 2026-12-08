@@ -9,7 +9,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
 
 from app.api.deps import get_gemini_service, get_store
-from app.renderers.latex_renderer import compile_latex_to_pdf, render_cv_latex
+from app.renderers.latex_renderer import (
+    PROFILE_PHOTO_FILENAME,
+    compile_latex_to_pdf,
+    render_cv_latex,
+)
+from app.renderers.template_registry import get_template_spec
 from app.schemas.ats import ATSScoreReport
 from app.schemas.workflow import (
     AnalyzeRequest,
@@ -19,6 +24,8 @@ from app.schemas.workflow import (
     ApplicationSummary,
     CompileLatexRequest,
     ExportRequest,
+    RenderPreviewRequest,
+    RenderPreviewResponse,
     TailorRequest,
     TailorResponse,
 )
@@ -191,6 +198,41 @@ def tailor_cv(
     )
 
 
+def _photo_assets(store: LocalStore) -> dict[str, bytes] | None:
+    photo = store.get_profile_photo_bytes()
+    return {PROFILE_PHOTO_FILENAME: photo} if photo else None
+
+
+@router.post("/render", response_model=RenderPreviewResponse)
+def render_template_preview(
+    payload: RenderPreviewRequest,
+    store: LocalStore = Depends(get_store),
+) -> RenderPreviewResponse:
+    has_photo = store.has_profile_photo()
+    spec = get_template_spec(payload.layout_options.template_id)
+    tex = render_cv_latex(
+        payload.tailored_cv.cv,
+        language=payload.tailored_cv.language,
+        german_options=payload.german_options,
+        layout_options=payload.layout_options,
+        has_photo=has_photo,
+    )
+    if payload.application_id:
+        try:
+            rec = store.get_application(payload.application_id)
+            rec.latex_sources[payload.tailored_cv.language] = tex
+            store.save_application(rec)
+        except KeyError:
+            pass
+    return RenderPreviewResponse(
+        latex_source=tex,
+        template_id=spec.id,
+        photo_embedded=bool(
+            spec.supports_photo and payload.layout_options.include_photo and has_photo
+        ),
+    )
+
+
 @router.post("/export")
 def export_cv(
     payload: ExportRequest,
@@ -199,28 +241,38 @@ def export_cv(
     if not payload.tailored_cvs:
         raise HTTPException(status_code=400, detail="No tailored CVs provided.")
 
+    assets = _photo_assets(store)
+    has_photo = assets is not None
+
     if payload.format == "zip":
         buf = io.BytesIO()
+        include_photo_asset = False
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for lang, tcv in payload.tailored_cvs.items():
                 tex = payload.latex_overrides.get(lang) or render_cv_latex(
                     tcv.cv,
                     language=tcv.language,
                     german_options=payload.german_options,
+                    layout_options=payload.layout_options,
+                    has_photo=has_photo,
                 )
+                if PROFILE_PHOTO_FILENAME in tex and has_photo:
+                    include_photo_asset = True
                 zf.writestr(f"cv_{lang}.tex", tex)
-                compiled = compile_latex_to_pdf(tex)
+                compiled = compile_latex_to_pdf(tex, assets=assets)
                 if compiled.success and compiled.pdf_bytes:
                     zf.writestr(f"cv_{lang}.pdf", compiled.pdf_bytes)
                     if payload.application_id:
                         store.save_application_pdf(
                             payload.application_id, lang, compiled.pdf_bytes
                         )
+            if include_photo_asset and assets:
+                zf.writestr(PROFILE_PHOTO_FILENAME, assets[PROFILE_PHOTO_FILENAME])
         return Response(
             content=buf.getvalue(),
             media_type="application/zip",
             headers={
-                "Content-Disposition": 'attachment; filename="deutsch_cv_bundle.zip"'
+                "Content-Disposition": 'attachment; filename="deutsch_cv_overleaf_bundle.zip"'
             },
         )
 
@@ -235,6 +287,8 @@ def export_cv(
         tcv.cv,
         language=tcv.language,
         german_options=payload.german_options,
+        layout_options=payload.layout_options,
+        has_photo=has_photo,
     )
 
     if payload.format == "tex":
@@ -246,7 +300,7 @@ def export_cv(
             },
         )
 
-    compiled = compile_latex_to_pdf(tex)
+    compiled = compile_latex_to_pdf(tex, assets=assets)
     if not compiled.success or not compiled.pdf_bytes:
         raise HTTPException(
             status_code=503,
@@ -298,7 +352,9 @@ def compile_custom_tex(
     payload: CompileLatexRequest,
     store: LocalStore = Depends(get_store),
 ) -> Response:
-    compiled = compile_latex_to_pdf(payload.latex_source)
+    compiled = compile_latex_to_pdf(
+        payload.latex_source, assets=_photo_assets(store)
+    )
     if not compiled.success or not compiled.pdf_bytes:
         raise HTTPException(
             status_code=422,

@@ -13,12 +13,15 @@ from jinja2 import Environment, FileSystemLoader
 
 from app.renderers.template_registry import (
     DEFAULT_TEMPLATE_ID,
+    get_template_spec,
+    hex_to_rgb_str,
     resolve_template_filename,
 )
-from app.schemas.cv import GermanCVOptions, MasterCV
+from app.schemas.cv import GermanCVOptions, LayoutStyleOptions, MasterCV
 from app.services.activity_log import activity_log
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
+PROFILE_PHOTO_FILENAME = "profile_photo.jpg"
 
 LATEX_SPECIAL_CHARS = {
     "\\": r"\textbackslash{}",
@@ -31,6 +34,45 @@ LATEX_SPECIAL_CHARS = {
     "}": r"\}",
     "~": r"\textasciitilde{}",
     "^": r"\textasciicircum{}",
+}
+
+SECTION_LABELS: dict[str, dict[str, str]] = {
+    "de": {
+        "summary": "Kurzprofil",
+        "experience": "Berufserfahrung",
+        "education": "Ausbildung",
+        "projects": "Projekte",
+        "publications": "Publikationen",
+        "skills": r"Kenntnisse \& Technologien",
+        "languages": "Sprachkenntnisse",
+        "certifications": r"Zertifikate \& Auszeichnungen",
+        "hobbies": r"Interessen \& Hobbys",
+        "contact": "Kontakt",
+        "grade": "Note",
+        "thesis": "Abschlussarbeit",
+        "dob": "Geburtsdatum",
+        "nationality": "Staatsangehörigkeit",
+        "work_permit": "Arbeitserlaubnis",
+        "photo_placeholder": "Bewerbungsfoto",
+    },
+    "en": {
+        "summary": "Professional Summary",
+        "experience": "Experience",
+        "education": "Education",
+        "projects": "Projects",
+        "publications": "Publications",
+        "skills": "Technical Skills",
+        "languages": "Languages",
+        "certifications": r"Certifications \& Awards",
+        "hobbies": r"Interests \& Hobbies",
+        "contact": "Contact",
+        "grade": "Grade",
+        "thesis": "Thesis",
+        "dob": "Date of Birth",
+        "nationality": "Nationality",
+        "work_permit": "Work Permit",
+        "photo_placeholder": "Profile Photo",
+    },
 }
 
 
@@ -91,18 +133,44 @@ def render_cv_latex(
     language: Literal["de", "en"] = "en",
     german_options: Optional[GermanCVOptions] = None,
     template_id: str = DEFAULT_TEMPLATE_ID,
+    layout_options: Optional[LayoutStyleOptions] = None,
+    has_photo: bool = False,
 ) -> str:
-    """Render a MasterCV into a clean, ATS-friendly single-column LaTeX document."""
+    """Render a MasterCV into a clean LaTeX document using the chosen Overleaf-style template."""
     opts = german_options or GermanCVOptions()
-    template_name = resolve_template_filename(language, template_id=template_id)
+    layout = layout_options or LayoutStyleOptions(template_id=template_id)
+    effective_template_id = layout.template_id or template_id
+    spec = get_template_spec(effective_template_id)
+
+    template_name = resolve_template_filename(
+        language, template_id=spec.id
+    )
     template = _JINJA_ENV.get_template(template_name)
 
     sig_date = opts.signature_date.strip() or date.today().strftime("%d.%m.%Y")
     sig_place = opts.signature_place.strip() or cv.contact.location
 
+    show_real_photo = bool(spec.supports_photo and layout.include_photo and has_photo)
+    show_photo_placeholder = bool(
+        spec.supports_photo
+        and not show_real_photo
+        and (opts.include_photo_placeholder or layout.include_photo)
+    )
+    use_tikz_photo = show_real_photo and layout.photo_shape in ("rounded", "circle")
+
     return template.render(
         cv=cv,
+        lang=language,
+        labels=SECTION_LABELS["de" if language == "de" else "en"],
         opts=opts,
+        layout=layout,
+        accent_rgb=hex_to_rgb_str(layout.accent_color),
+        show_real_photo=show_real_photo,
+        show_photo_placeholder=show_photo_placeholder,
+        show_photo_box=show_real_photo or show_photo_placeholder,
+        photo_shape=layout.photo_shape,
+        photo_filename=PROFILE_PHOTO_FILENAME,
+        use_tikz_photo=use_tikz_photo,
         signature_place=sig_place,
         signature_date=sig_date,
     )
@@ -116,8 +184,16 @@ class CompileResult:
     success: bool
 
 
-def compile_latex_to_pdf(tex_source: str, timeout_seconds: int = 90) -> CompileResult:
-    """Compile a LaTeX string directly into PDF bytes using tectonic or TeX Live."""
+def compile_latex_to_pdf(
+    tex_source: str,
+    timeout_seconds: int = 90,
+    assets: Optional[dict[str, bytes]] = None,
+) -> CompileResult:
+    """Compile a LaTeX string directly into PDF bytes using tectonic or TeX Live.
+
+    Optional `assets` dict (e.g. {"profile_photo.jpg": jpeg_bytes}) is staged inside
+    the temporary compilation directory so relative \\includegraphics calls resolve cleanly.
+    """
     compiler_name, compiler_path = find_latex_compiler()
     if not compiler_name or not compiler_path:
         msg = "No LaTeX compiler found. Run scripts/setup_latex.sh to install tectonic."
@@ -135,6 +211,12 @@ def compile_latex_to_pdf(tex_source: str, timeout_seconds: int = 90) -> CompileR
         pdf_file = tmp_path / "cv.pdf"
         tex_file.write_text(tex_source, encoding="utf-8")
 
+        if assets:
+            for rel_name, asset_bytes in assets.items():
+                safe_name = Path(rel_name).name
+                if safe_name and asset_bytes:
+                    (tmp_path / safe_name).write_bytes(asset_bytes)
+
         if compiler_name == "tectonic":
             cmd = [compiler_path, str(tex_file), "--outdir", str(tmp_path)]
         else:
@@ -150,6 +232,7 @@ def compile_latex_to_pdf(tex_source: str, timeout_seconds: int = 90) -> CompileR
         try:
             proc = subprocess.run(
                 cmd,
+                cwd=str(tmp_path),
                 capture_output=True,
                 text=True,
                 timeout=timeout_seconds,

@@ -1,3 +1,4 @@
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
 \documentclass[10.5pt,a4paper]{article}
 
 \usepackage{iftex}
@@ -11,8 +12,14 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{titlesec}
 \usepackage{xcolor}
+\BLOCK{if show_real_photo}
+\usepackage{graphicx}
+\BLOCK{if use_tikz_photo}
+\usepackage{tikz}
+\BLOCK{endif}
+\BLOCK{endif}
 
-\definecolor{accent}{RGB}{24, 58, 99}
+\definecolor{accent}{RGB}{\VAR{accent_rgb}}
 \definecolor{muted}{RGB}{85, 95, 110}
 
 \pagestyle{empty}
@@ -30,8 +37,8 @@
 
 % --- Kopfbereich (Lebenslauf) ---
 \noindent
-\BLOCK{if opts.include_photo_placeholder}
-\begin{minipage}[t]{0.76\textwidth}
+\BLOCK{if show_photo_box}
+\begin{minipage}[c]{0.75\textwidth}
   {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
   \BLOCK{if cv.contact.headline}
     \\[2pt]
@@ -59,9 +66,9 @@
   \BLOCK{endif}
 \end{minipage}
 \hfill
-\begin{minipage}[t]{0.20\textwidth}
+\begin{minipage}[c]{0.21\textwidth}
   \raggedleft
-  \fbox{\parbox[c][2.6cm][c]{2.1cm}{\centering\footnotesize\color{muted} Bewerbungsfoto}}
+  \VAR{render_photo_widget(2.1, 2.7, 1.15)}
 \end{minipage}
 \BLOCK{else}
 \begin{center}

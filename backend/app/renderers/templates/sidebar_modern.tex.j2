@@ -1,0 +1,190 @@
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
+\documentclass[10pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\BLOCK{if lang == 'de'}
+\usepackage[ngerman]{babel}
+\BLOCK{endif}
+\usepackage[a4paper,left=1.1cm,right=1.1cm,top=1.1cm,bottom=1.1cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\BLOCK{if show_real_photo}
+\usepackage{graphicx}
+\BLOCK{if use_tikz_photo}
+\usepackage{tikz}
+\BLOCK{endif}
+\BLOCK{endif}
+
+\definecolor{accent}{RGB}{\VAR{accent_rgb}}
+\definecolor{sidebarbg}{RGB}{243, 246, 250}
+\definecolor{muted}{RGB}{90, 100, 115}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+\setlist[itemize]{leftmargin=1.1em, itemsep=1.5pt, topsep=2pt, parsep=0pt}
+
+\newcommand{\sideheading}[1]{%
+  \vspace{8pt}%
+  {\small\bfseries\color{accent}\MakeUppercase{#1}}\\[2pt]%
+  {\color{accent}\rule{\linewidth}{0.8pt}}\\[4pt]%
+}
+
+\newcommand{\mainheading}[1]{%
+  \vspace{8pt}%
+  {\large\bfseries\color{accent}\MakeUppercase{#1}}\\[2pt]%
+  {\color{accent}\rule{\linewidth}{1.0pt}}\\[4pt]%
+}
+
+\begin{document}
+
+% --- Two-Column Modern Sidebar (AltaCV Inspired) ---
+\noindent
+\colorbox{sidebarbg}{%
+\begin{minipage}[t][26.5cm][t]{0.29\textwidth}
+  \vspace{6pt}
+  \hspace{6pt}\begin{minipage}{0.92\linewidth}
+    \BLOCK{if show_photo_box}
+    \begin{center}
+      \VAR{render_photo_widget(2.8, 3.5, 1.45)}
+    \end{center}
+    \vspace{4pt}
+    \BLOCK{endif}
+
+    {\Large\bfseries\color{accent} \VAR{cv.contact.full_name | tex}}
+    \BLOCK{if cv.contact.headline}
+      \\[3pt]
+      {\footnotesize\color{muted} \VAR{cv.contact.headline | tex}}
+    \BLOCK{endif}
+
+    \sideheading{\VAR{labels.contact}}
+    {\footnotesize
+      \BLOCK{if cv.contact.location}\VAR{cv.contact.location | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if cv.contact.email}\VAR{cv.contact.email | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if cv.contact.phone}\VAR{cv.contact.phone | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if cv.contact.github}\VAR{cv.contact.github | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if cv.contact.linkedin}\VAR{cv.contact.linkedin | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if cv.contact.website}\VAR{cv.contact.website | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{if opts.include_personal_details}
+        \BLOCK{if cv.contact.date_of_birth}\textbf{\VAR{labels.dob}:} \VAR{cv.contact.date_of_birth | tex}\\[2pt]\BLOCK{endif}
+        \BLOCK{if cv.contact.nationality}\textbf{\VAR{labels.nationality}:} \VAR{cv.contact.nationality | tex}\\[2pt]\BLOCK{endif}
+        \BLOCK{if cv.contact.work_permit}\textbf{\VAR{labels.work_permit}:} \VAR{cv.contact.work_permit | tex}\\[2pt]\BLOCK{endif}
+      \BLOCK{endif}
+    }
+
+    \BLOCK{if cv.skills}
+    \sideheading{\VAR{labels.skills}}
+    {\footnotesize
+      \BLOCK{for sg in cv.skills}
+        \textbf{\VAR{sg.category | tex}:}\\
+        \VAR{sg.items | map('tex') | join(', ')}\\[4pt]
+      \BLOCK{endfor}
+    }
+    \BLOCK{endif}
+
+    \BLOCK{if cv.languages}
+    \sideheading{\VAR{labels.languages}}
+    {\footnotesize
+      \BLOCK{for lang in cv.languages}
+        \textbf{\VAR{lang.language | tex}} \hfill \textcolor{muted}{\VAR{lang.level | tex}}\\[2pt]
+      \BLOCK{endfor}
+    }
+    \BLOCK{endif}
+
+    \BLOCK{if cv.certifications}
+    \sideheading{\VAR{labels.certifications}}
+    {\footnotesize
+      \BLOCK{for cert in cv.certifications}
+        \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.date} (\VAR{cert.date | tex})\BLOCK{endif}\\[3pt]
+      \BLOCK{endfor}
+    }
+    \BLOCK{endif}
+
+    \BLOCK{if cv.hobbies}
+    \sideheading{\VAR{labels.hobbies}}
+    {\footnotesize \VAR{cv.hobbies | map('tex') | join(' $\\cdot$ ')}}
+    \BLOCK{endif}
+  \end{minipage}
+\end{minipage}%
+}%
+\hfill
+\begin{minipage}[t]{0.66\textwidth}
+  \BLOCK{if cv.summary}
+  \mainheading{\VAR{labels.summary}}
+  {\small \VAR{cv.summary | tex}}
+  \BLOCK{endif}
+
+  \BLOCK{if cv.experience}
+  \mainheading{\VAR{labels.experience}}
+  \BLOCK{for exp in cv.experience}
+  \textbf{\VAR{exp.role | tex}} \hfill {\footnotesize\color{muted} \VAR{exp.start_date | tex}\BLOCK{if exp.end_date} -- \VAR{exp.end_date | tex}\BLOCK{endif}} \\
+  {\small\textit{\VAR{exp.company | tex}}\BLOCK{if exp.location} \hfill \textcolor{muted}{\VAR{exp.location | tex}}\BLOCK{endif}}
+  \BLOCK{if exp.bullets}
+  \begin{itemize}
+  \BLOCK{for b in exp.bullets}
+    \item {\small \VAR{b | tex}}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+  \vspace{4pt}
+  \BLOCK{endfor}
+  \BLOCK{endif}
+
+  \BLOCK{if cv.education}
+  \mainheading{\VAR{labels.education}}
+  \BLOCK{for edu in cv.education}
+  \textbf{\VAR{edu.degree | tex}} \hfill {\footnotesize\color{muted} \VAR{edu.start_date | tex}\BLOCK{if edu.end_date} -- \VAR{edu.end_date | tex}\BLOCK{endif}} \\
+  {\small\textit{\VAR{edu.institution | tex}}\BLOCK{if edu.location}, \VAR{edu.location | tex}\BLOCK{endif}\BLOCK{if edu.grade} \hfill \textbf{\VAR{labels.grade}:} \VAR{edu.grade | tex}\BLOCK{endif}}
+  \BLOCK{if edu.thesis}
+  \\ {\footnotesize \textbf{\VAR{labels.thesis}:} \VAR{edu.thesis | tex}}
+  \BLOCK{endif}
+  \BLOCK{if edu.highlights}
+  \begin{itemize}
+  \BLOCK{for h in edu.highlights}
+    \item {\footnotesize \VAR{h | tex}}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+  \vspace{4pt}
+  \BLOCK{endfor}
+  \BLOCK{endif}
+
+  \BLOCK{if cv.projects}
+  \mainheading{\VAR{labels.projects}}
+  \BLOCK{for proj in cv.projects}
+  \textbf{\VAR{proj.name | tex}}\BLOCK{if proj.tech_stack} {\footnotesize\color{muted}(\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif} \hfill {\footnotesize\color{muted} \VAR{proj.date | tex}}
+  \BLOCK{if proj.bullets}
+  \begin{itemize}
+  \BLOCK{for b in proj.bullets}
+    \item {\small \VAR{b | tex}}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+  \vspace{3pt}
+  \BLOCK{endfor}
+  \BLOCK{endif}
+
+  \BLOCK{if cv.publications}
+  \mainheading{\VAR{labels.publications}}
+  \begin{itemize}
+  \BLOCK{for pub in cv.publications}
+    \item {\small \textbf{\VAR{pub.title | tex}}\BLOCK{if pub.venue} -- \textit{\VAR{pub.venue | tex}}\BLOCK{endif}\BLOCK{if pub.date} (\VAR{pub.date | tex})\BLOCK{endif}\BLOCK{if pub.authors}\\ {\footnotesize \VAR{pub.authors | tex}}\BLOCK{endif}}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+
+  \BLOCK{if lang == 'de' and opts.include_signature_block}
+  \vspace{12pt}
+  \noindent
+  {\footnotesize \VAR{signature_place | tex}\BLOCK{if signature_place and signature_date}, \BLOCK{endif}\VAR{signature_date | tex}}
+  \hfill
+  {\footnotesize \VAR{cv.contact.full_name | tex}}
+  \BLOCK{endif}
+\end{minipage}
+
+\end{document}

@@ -1,0 +1,204 @@
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
+\documentclass[10.5pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\BLOCK{if lang == 'de'}
+\usepackage[ngerman]{babel}
+\BLOCK{endif}
+\usepackage[a4paper,left=1.5cm,right=1.5cm,top=1.35cm,bottom=1.35cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{xcolor}
+\usepackage{tabularx}
+\BLOCK{if show_real_photo}
+\usepackage{graphicx}
+\BLOCK{if use_tikz_photo}
+\usepackage{tikz}
+\BLOCK{endif}
+\BLOCK{endif}
+
+\definecolor{accent}{RGB}{\VAR{accent_rgb}}
+\definecolor{muted}{RGB}{90, 100, 115}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0pt}
+
+\setlist[itemize]{leftmargin=1.15em, itemsep=1.5pt, topsep=2pt, parsep=0pt}
+
+% Classic German ModernCV section bar + colored heading
+\newcommand{\cvsection}[1]{%
+  \vspace{9pt}%
+  \noindent\begin{tabularx}{\textwidth}{@{}p{3.1cm}@{\hspace{0.45cm}}X@{}}
+    \textcolor{accent}{\rule{3.0cm}{3.2pt}} & {\large\bfseries\color{accent} #1}
+  \end{tabularx}%
+  \vspace{3pt}%
+}
+
+\newcommand{\cventry}[2]{%
+  \noindent\begin{tabularx}{\textwidth}{@{}p{3.1cm}@{\hspace{0.45cm}}X@{}}
+    {\small\color{muted}\raggedleft\arraybackslash #1} & {#2}
+  \end{tabularx}%
+  \vspace{4pt}%
+}
+
+\begin{document}
+
+% --- Classic DACH ModernCV Header ---
+\noindent
+\BLOCK{if show_photo_box}
+\begin{minipage}[c]{0.74\textwidth}
+  {\Huge\bfseries\color{accent} \VAR{cv.contact.full_name | tex}}
+  \BLOCK{if cv.contact.headline}
+    \\[3pt]
+    {\large\color{muted} \VAR{cv.contact.headline | tex}}
+  \BLOCK{endif}
+  \\[6pt]
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $\\cdot$ ")}
+  }
+  \BLOCK{if opts.include_personal_details}
+    \BLOCK{set pparts = []}
+    \BLOCK{if cv.contact.date_of_birth}\BLOCK{set _ = pparts.append(labels.dob ~ ": " ~ (cv.contact.date_of_birth | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.nationality}\BLOCK{set _ = pparts.append(labels.nationality ~ ": " ~ (cv.contact.nationality | tex))}\BLOCK{endif}
+    \BLOCK{if cv.contact.work_permit}\BLOCK{set _ = pparts.append(labels.work_permit ~ ": " ~ (cv.contact.work_permit | tex))}\BLOCK{endif}
+    \BLOCK{if pparts}
+      \\[3pt]
+      {\small\color{muted} \VAR{pparts | join(" $\\cdot$ ")}}
+    \BLOCK{endif}
+  \BLOCK{endif}
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.22\textwidth}
+  \raggedleft
+  \VAR{render_photo_widget(2.2, 2.85, 1.2)}
+\end{minipage}
+\BLOCK{else}
+{\Huge\bfseries\color{accent} \VAR{cv.contact.full_name | tex}}
+\BLOCK{if cv.contact.headline}
+  \\[3pt]
+  {\large\color{muted} \VAR{cv.contact.headline | tex}}
+\BLOCK{endif}
+\\[6pt]
+{\small
+  \BLOCK{set parts = []}
+  \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+  \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+  \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+  \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+  \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+  \VAR{parts | join(" $\\cdot$ ")}
+}
+\BLOCK{endif}
+
+\vspace{4pt}
+\textcolor{accent}{\rule{\textwidth}{0.8pt}}
+
+\BLOCK{if cv.summary}
+\cvsection{\VAR{labels.summary}}
+\cventry{}{\VAR{cv.summary | tex}}
+\BLOCK{endif}
+
+\BLOCK{if cv.experience}
+\cvsection{\VAR{labels.experience}}
+\BLOCK{for exp in cv.experience}
+\cventry{\VAR{exp.start_date | tex}\BLOCK{if exp.end_date} -- \VAR{exp.end_date | tex}\BLOCK{endif}}{%
+  \textbf{\VAR{exp.role | tex}}, \textit{\VAR{exp.company | tex}}\BLOCK{if exp.location}, \textcolor{muted}{\VAR{exp.location | tex}}\BLOCK{endif}
+  \BLOCK{if exp.bullets}
+  \begin{itemize}
+  \BLOCK{for b in exp.bullets}
+    \item \VAR{b | tex}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.education}
+\cvsection{\VAR{labels.education}}
+\BLOCK{for edu in cv.education}
+\cventry{\VAR{edu.start_date | tex}\BLOCK{if edu.end_date} -- \VAR{edu.end_date | tex}\BLOCK{endif}}{%
+  \textbf{\VAR{edu.degree | tex}}, \textit{\VAR{edu.institution | tex}}\BLOCK{if edu.location}, \VAR{edu.location | tex}\BLOCK{endif}\BLOCK{if edu.grade} -- \textbf{\VAR{labels.grade}:} \VAR{edu.grade | tex}\BLOCK{endif}
+  \BLOCK{if edu.thesis}
+  \\ {\small \textbf{\VAR{labels.thesis}:} \VAR{edu.thesis | tex}}
+  \BLOCK{endif}
+  \BLOCK{if edu.highlights}
+  \begin{itemize}
+  \BLOCK{for h in edu.highlights}
+    \item \VAR{h | tex}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.projects}
+\cvsection{\VAR{labels.projects}}
+\BLOCK{for proj in cv.projects}
+\cventry{\VAR{proj.date | tex}}{%
+  \textbf{\VAR{proj.name | tex}}\BLOCK{if proj.tech_stack} {\small\color{muted}(\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif}
+  \BLOCK{if proj.bullets}
+  \begin{itemize}
+  \BLOCK{for b in proj.bullets}
+    \item \VAR{b | tex}
+  \BLOCK{endfor}
+  \end{itemize}
+  \BLOCK{endif}
+}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.publications}
+\cvsection{\VAR{labels.publications}}
+\BLOCK{for pub in cv.publications}
+\cventry{\VAR{pub.date | tex}}{%
+  \textbf{\VAR{pub.title | tex}}\BLOCK{if pub.venue} -- \textit{\VAR{pub.venue | tex}}\BLOCK{endif}\BLOCK{if pub.authors}\\ {\small \VAR{pub.authors | tex}}\BLOCK{endif}
+}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.skills}
+\cvsection{\VAR{labels.skills}}
+\BLOCK{for sg in cv.skills}
+\cventry{\textbf{\VAR{sg.category | tex}}}{\VAR{sg.items | map('tex') | join(', ')}}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.languages}
+\cvsection{\VAR{labels.languages}}
+\cventry{}{\BLOCK{for l in cv.languages}\textbf{\VAR{l.language | tex}:} \VAR{l.level | tex}\BLOCK{if not loop.last} \quad $\cdot$ \quad \BLOCK{endif}\BLOCK{endfor}}
+\BLOCK{endif}
+
+\BLOCK{if cv.certifications}
+\cvsection{\VAR{labels.certifications}}
+\BLOCK{for cert in cv.certifications}
+\cventry{\VAR{cert.date | tex}}{\textbf{\VAR{cert.name | tex}}\BLOCK{if cert.issuer} -- \VAR{cert.issuer | tex}\BLOCK{endif}}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.hobbies}
+\cvsection{\VAR{labels.hobbies}}
+\cventry{}{\VAR{cv.hobbies | map('tex') | join(' $\\cdot$ ')}}
+\BLOCK{endif}
+
+\BLOCK{if lang == 'de' and opts.include_signature_block}
+\vspace{16pt}
+\noindent
+{\small \VAR{signature_place | tex}\BLOCK{if signature_place and signature_date}, \BLOCK{endif}\VAR{signature_date | tex}}
+\hfill
+{\small \VAR{cv.contact.full_name | tex}}
+\BLOCK{endif}
+
+\end{document}

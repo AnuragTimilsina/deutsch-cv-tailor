@@ -1,3 +1,4 @@
+\BLOCK{from '_photo_macro.tex.j2' import render_photo_widget}
 \documentclass[10.5pt,a4paper]{article}
 
 \usepackage{iftex}
@@ -10,8 +11,14 @@
 \usepackage[hidelinks]{hyperref}
 \usepackage{titlesec}
 \usepackage{xcolor}
+\BLOCK{if show_real_photo}
+\usepackage{graphicx}
+\BLOCK{if use_tikz_photo}
+\usepackage{tikz}
+\BLOCK{endif}
+\BLOCK{endif}
 
-\definecolor{accent}{RGB}{24, 58, 99}
+\definecolor{accent}{RGB}{\VAR{accent_rgb}}
 \definecolor{muted}{RGB}{85, 95, 110}
 
 \pagestyle{empty}
@@ -28,6 +35,32 @@
 \begin{document}
 
 % --- Header ---
+\BLOCK{if show_photo_box}
+\noindent
+\begin{minipage}[c]{0.75\textwidth}
+  {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
+  \BLOCK{if cv.contact.headline}
+    \\[2pt]
+    {\normalsize\color{muted} \VAR{cv.contact.headline | tex}}
+  \BLOCK{endif}
+  \\[5pt]
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.website}\BLOCK{set _ = parts.append(cv.contact.website | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $\\cdot$ ")}
+  }
+\end{minipage}
+\hfill
+\begin{minipage}[c]{0.21\textwidth}
+  \raggedleft
+  \VAR{render_photo_widget(2.1, 2.7, 1.15)}
+\end{minipage}
+\BLOCK{else}
 \begin{center}
   {\LARGE\bfseries \VAR{cv.contact.full_name | tex}}
   \BLOCK{if cv.contact.headline}
@@ -46,6 +79,7 @@
     \VAR{parts | join(" $\\cdot$ ")}
   }
 \end{center}
+\BLOCK{endif}
 
 \BLOCK{if cv.summary}
 \section{Professional Summary}

@@ -1,0 +1,161 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\BLOCK{if lang == 'de'}
+\usepackage[ngerman]{babel}
+\BLOCK{endif}
+\usepackage[a4paper,left=1.15cm,right=1.15cm,top=1.0cm,bottom=1.0cm]{geometry}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{titlesec}
+\usepackage{xcolor}
+\usepackage{tabularx}
+
+\definecolor{accent}{RGB}{\VAR{accent_rgb}}
+\definecolor{muted}{RGB}{75, 85, 99}
+
+\pagestyle{empty}
+\raggedbottom
+\raggedright
+\setlength{\tabcolsep}{0in}
+\setlength{\parindent}{0pt}
+
+% Jake's Resume iconic ruled small-caps section header
+\titleformat{\section}{
+  \vspace{-4pt}\scshape\raggedright\large\bfseries\color{accent}
+}{}{0em}{}[\color{accent}\titlerule \vspace{-4pt}]
+
+\setlist[itemize]{leftmargin=1.1em, itemsep=1.5pt, topsep=1.5pt, parsep=0pt}
+
+\newcommand{\resumeSubheading}[4]{
+  \vspace{-1pt}
+  \begin{tabular*}{\textwidth}[t]{l@{\extracolsep{\fill}}r}
+    \textbf{#1} & {\small\color{muted} #2} \\
+    \textit{\small #3} & \textit{\small\color{muted} #4} \\
+  \end{tabular*}\vspace{-4pt}
+}
+
+\newcommand{\resumeProjectHeading}[2]{
+  \vspace{-1pt}
+  \begin{tabular*}{\textwidth}{l@{\extracolsep{\fill}}r}
+    \small #1 & {\small\color{muted} #2} \\
+  \end{tabular*}\vspace{-4pt}
+}
+
+\begin{document}
+
+% --- Jake's Resume Centered Header (Photo-Free for Maximum ATS Density) ---
+\begin{center}
+  {\Huge \scshape\bfseries \VAR{cv.contact.full_name | tex}} \\ \vspace{2pt}
+  \BLOCK{if cv.contact.headline}
+    {\small\color{accent} \VAR{cv.contact.headline | tex}} \\ \vspace{2pt}
+  \BLOCK{endif}
+  {\small
+    \BLOCK{set parts = []}
+    \BLOCK{if cv.contact.phone}\BLOCK{set _ = parts.append(cv.contact.phone | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
+    \VAR{parts | join(" $|$ ")}
+  }
+\end{center}
+\vspace{-6pt}
+
+\BLOCK{if cv.summary}
+\section{\VAR{labels.summary}}
+{\small \VAR{cv.summary | tex}}
+\BLOCK{endif}
+
+\BLOCK{if cv.education}
+\section{\VAR{labels.education}}
+\BLOCK{for edu in cv.education}
+\resumeSubheading
+  {\VAR{edu.institution | tex}}{\VAR{edu.location | tex}}
+  {\VAR{edu.degree | tex}\BLOCK{if edu.grade} (\VAR{labels.grade}: \VAR{edu.grade | tex})\BLOCK{endif}}{\VAR{edu.start_date | tex}\BLOCK{if edu.end_date} -- \VAR{edu.end_date | tex}\BLOCK{endif}}
+\BLOCK{if edu.thesis or edu.highlights}
+\begin{itemize}
+\BLOCK{if edu.thesis}
+  \item {\small \textbf{\VAR{labels.thesis}:} \VAR{edu.thesis | tex}}
+\BLOCK{endif}
+\BLOCK{for h in edu.highlights}
+  \item {\small \VAR{h | tex}}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{2pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.experience}
+\section{\VAR{labels.experience}}
+\BLOCK{for exp in cv.experience}
+\resumeSubheading
+  {\VAR{exp.role | tex}}{\VAR{exp.start_date | tex}\BLOCK{if exp.end_date} -- \VAR{exp.end_date | tex}\BLOCK{endif}}
+  {\VAR{exp.company | tex}}{\VAR{exp.location | tex}}
+\BLOCK{if exp.bullets}
+\begin{itemize}
+\BLOCK{for b in exp.bullets}
+  \item {\small \VAR{b | tex}}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{2pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.projects}
+\section{\VAR{labels.projects}}
+\BLOCK{for proj in cv.projects}
+\resumeProjectHeading
+  {\textbf{\VAR{proj.name | tex}}\BLOCK{if proj.tech_stack} $|$ \emph{\VAR{proj.tech_stack | map('tex') | join(', ')}}\BLOCK{endif}}
+  {\VAR{proj.date | tex}}
+\BLOCK{if proj.bullets}
+\begin{itemize}
+\BLOCK{for b in proj.bullets}
+  \item {\small \VAR{b | tex}}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+\vspace{2pt}
+\BLOCK{endfor}
+\BLOCK{endif}
+
+\BLOCK{if cv.publications}
+\section{\VAR{labels.publications}}
+\begin{itemize}
+\BLOCK{for pub in cv.publications}
+  \item {\small \textbf{\VAR{pub.title | tex}}\BLOCK{if pub.venue} -- \textit{\VAR{pub.venue | tex}}\BLOCK{endif}\BLOCK{if pub.date} (\VAR{pub.date | tex})\BLOCK{endif}\BLOCK{if pub.authors}. \VAR{pub.authors | tex}\BLOCK{endif}}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if cv.skills}
+\section{\VAR{labels.skills}}
+\begin{itemize}[leftmargin=0.1in, label={}, itemsep=1.5pt]
+\BLOCK{for sg in cv.skills}
+  \item {\small \textbf{\VAR{sg.category | tex}:} \VAR{sg.items | map('tex') | join(', ')}}
+\BLOCK{endfor}
+\end{itemize}
+\BLOCK{endif}
+
+\BLOCK{if cv.languages or cv.certifications or cv.hobbies}
+\section{\VAR{labels.languages}\BLOCK{if cv.hobbies} \& \VAR{labels.hobbies}\BLOCK{endif}}
+\begin{itemize}[leftmargin=0.1in, label={}, itemsep=1.5pt]
+\BLOCK{if cv.languages}
+  \item {\small \textbf{\VAR{labels.languages}:} \BLOCK{for l in cv.languages}\VAR{l.language | tex} (\VAR{l.level | tex})\BLOCK{if not loop.last}, \BLOCK{endif}\BLOCK{endfor}}
+\BLOCK{endif}
+\BLOCK{if cv.certifications}
+  \item {\small \textbf{\VAR{labels.certifications}:} \BLOCK{for c in cv.certifications}\VAR{c.name | tex}\BLOCK{if c.date} (\VAR{c.date | tex})\BLOCK{endif}\BLOCK{if not loop.last}, \BLOCK{endif}\BLOCK{endfor}}
+\BLOCK{endif}
+\BLOCK{if cv.hobbies}
+  \item {\small \textbf{\VAR{labels.hobbies}:} \VAR{cv.hobbies | map('tex') | join(', ')}}
+\BLOCK{endif}
+\end{itemize}
+\BLOCK{endif}
+
+\end{document}

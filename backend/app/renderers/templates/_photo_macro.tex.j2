@@ -1,0 +1,25 @@
+\BLOCK{macro render_photo_widget(width_cm, height_cm, radius_cm)}
+\BLOCK{if show_real_photo}
+\IfFileExists{\VAR{photo_filename}}{%
+\BLOCK{if photo_shape == 'circle'}
+\begin{tikzpicture}
+  \clip (0,0) circle (\VAR{radius_cm}cm);
+  \node[inner sep=0pt] at (0,0) {\includegraphics[width=\VAR{radius_cm * 2.15}cm]{\VAR{photo_filename}}};
+  \draw[accent, line width=1.1pt] (0,0) circle (\VAR{radius_cm}cm);
+\end{tikzpicture}%
+\BLOCK{elif photo_shape == 'rounded'}
+\begin{tikzpicture}
+  \clip[rounded corners=5pt] (-\VAR{width_cm / 2}cm,-\VAR{height_cm / 2}cm) rectangle (\VAR{width_cm / 2}cm,\VAR{height_cm / 2}cm);
+  \node[inner sep=0pt] at (0,0) {\includegraphics[width=\VAR{width_cm * 1.04}cm]{\VAR{photo_filename}}};
+  \draw[accent, line width=0.8pt, rounded corners=5pt] (-\VAR{width_cm / 2}cm,-\VAR{height_cm / 2}cm) rectangle (\VAR{width_cm / 2}cm,\VAR{height_cm / 2}cm);
+\end{tikzpicture}%
+\BLOCK{else}
+\setlength{\fboxsep}{0pt}\setlength{\fboxrule}{0.6pt}\fcolorbox{accent}{white}{\includegraphics[width=\VAR{width_cm}cm,height=\VAR{height_cm}cm,keepaspectratio]{\VAR{photo_filename}}}%
+\BLOCK{endif}
+}{%
+\fbox{\parbox[c][\VAR{height_cm}cm][c]{\VAR{width_cm}cm}{\centering\footnotesize\color{muted} \VAR{labels.photo_placeholder}}}%
+}%
+\BLOCK{elif show_photo_placeholder}
+\fbox{\parbox[c][\VAR{height_cm}cm][c]{\VAR{width_cm}cm}{\centering\footnotesize\color{muted} \VAR{labels.photo_placeholder}}}%
+\BLOCK{endif}
+\BLOCK{endmacro}
