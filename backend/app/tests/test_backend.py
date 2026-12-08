@@ -695,8 +695,9 @@ def test_pillow_framed_photo_shapes_and_lru_pdf_cache(monkeypatch, tmp_path: Pat
         stdout = "ok"
         stderr = ""
 
-    def fake_run(cmd, cwd, capture_output, text, timeout, check):
+    def fake_run(cmd, *args, cwd=None, **kwargs):
         compile_calls["count"] += 1
+        assert cwd is not None
         (Path(cwd) / "cv.pdf").write_bytes(b"%PDF-1.4\n%fake-compiled\n%%EOF")
         return FakeProc()
 

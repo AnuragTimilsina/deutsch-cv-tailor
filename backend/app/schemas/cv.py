@@ -2,9 +2,13 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
+import re
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+_HEX_COLOR_RE = re.compile(r"^#[0-9A-Fa-f]{6}$")
+_VALID_TEMPLATE_IDS = {"ats_classic", "jakes_resume", "german_moderncv", "sidebar_modern"}
 
 
 class LanguageMode(str, Enum):
@@ -14,18 +18,18 @@ class LanguageMode(str, Enum):
 
 
 class ContactInfo(BaseModel):
-    full_name: str = ""
-    headline: str = ""
-    email: str = ""
-    phone: str = ""
-    location: str = ""
-    linkedin: str = ""
-    github: str = ""
-    website: str = ""
+    full_name: str = Field(default="", max_length=200)
+    headline: str = Field(default="", max_length=300)
+    email: str = Field(default="", max_length=200)
+    phone: str = Field(default="", max_length=80)
+    location: str = Field(default="", max_length=200)
+    linkedin: str = Field(default="", max_length=300)
+    github: str = Field(default="", max_length=300)
+    website: str = Field(default="", max_length=300)
     # Optional German Lebenslauf fields
-    date_of_birth: str = ""
-    nationality: str = ""
-    work_permit: str = ""
+    date_of_birth: str = Field(default="", max_length=80)
+    nationality: str = Field(default="", max_length=120)
+    work_permit: str = Field(default="", max_length=200)
 
 
 class ExperienceItem(BaseModel):
@@ -84,7 +88,7 @@ class PublicationItem(BaseModel):
 
 class MasterCV(BaseModel):
     contact: ContactInfo = Field(default_factory=ContactInfo)
-    summary: str = ""
+    summary: str = Field(default="", max_length=5000)
     experience: list[ExperienceItem] = Field(default_factory=list)
     education: list[EducationItem] = Field(default_factory=list)
     projects: list[ProjectItem] = Field(default_factory=list)
@@ -93,7 +97,7 @@ class MasterCV(BaseModel):
     languages: list[SpokenLanguage] = Field(default_factory=list)
     certifications: list[CertificationItem] = Field(default_factory=list)
     hobbies: list[str] = Field(default_factory=list)
-    additional_notes: str = ""
+    additional_notes: str = Field(default="", max_length=10000)
 
 
 class SideCV(BaseModel):
@@ -110,9 +114,9 @@ class SideCV(BaseModel):
 
 class SideCVCreate(BaseModel):
     label: str = Field(min_length=1, max_length=100)
-    content: str = Field(min_length=1)
+    content: str = Field(min_length=1, max_length=100_000)
     source_type: Literal["pdf", "tex", "text"] = "text"
-    filename: str = ""
+    filename: str = Field(default="", max_length=255)
     active: bool = True
 
 
@@ -131,15 +135,15 @@ class QAMemoryEntry(BaseModel):
 
 
 class QAMemoryUpdate(BaseModel):
-    answer: str = Field(min_length=1)
+    answer: str = Field(min_length=1, max_length=5000)
 
 
 class GermanCVOptions(BaseModel):
     include_photo_placeholder: bool = False
     include_personal_details: bool = False
     include_signature_block: bool = True
-    signature_place: str = ""
-    signature_date: str = ""
+    signature_place: str = Field(default="", max_length=120)
+    signature_date: str = Field(default="", max_length=60)
 
 
 class LayoutStyleOptions(BaseModel):
@@ -147,6 +151,23 @@ class LayoutStyleOptions(BaseModel):
     accent_color: str = "#183A63"
     include_photo: bool = False
     photo_shape: Literal["rectangle", "rounded", "circle"] = "rounded"
+
+    @field_validator("template_id")
+    @classmethod
+    def _validate_template_id(cls, value: str) -> str:
+        clean = (value or "").strip()
+        if clean not in _VALID_TEMPLATE_IDS:
+            valid = ", ".join(sorted(_VALID_TEMPLATE_IDS))
+            raise ValueError(f"Unknown template_id '{clean}'. Expected one of: {valid}")
+        return clean
+
+    @field_validator("accent_color")
+    @classmethod
+    def _validate_accent_color(cls, value: str) -> str:
+        clean = (value or "").strip()
+        if not _HEX_COLOR_RE.match(clean):
+            raise ValueError("accent_color must be a valid 6-digit hex color like '#183A63'.")
+        return clean.upper()
 
 
 class TailoredCV(BaseModel):

@@ -4,7 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.schemas.cv import GermanCVOptions, MasterCV, TailoredCV
+from app.schemas.cv import GermanCVOptions, LayoutStyleOptions, MasterCV, TailoredCV
 from app.schemas.job import ParsedJobRequirements
 
 
@@ -22,14 +22,14 @@ class FormatCheckItem(BaseModel):
 
 
 class ATSSuggestion(BaseModel):
-    id: str
-    keyword: str
+    id: str = Field(max_length=64)
+    keyword: str = Field(max_length=200)
     suggestion_type: Literal[
         "rephrase_existing", "transferable_skill", "coursework_highlight"
     ] = "rephrase_existing"
-    rationale: str
-    proposed_addition: str
-    target_section: str = "skills"
+    rationale: str = Field(max_length=2000)
+    proposed_addition: str = Field(max_length=2000)
+    target_section: str = Field(default="skills", max_length=64)
 
 
 class ATSScoreReport(BaseModel):
@@ -49,22 +49,24 @@ class ATSScoreReport(BaseModel):
 
 
 class ATSCheckRequest(BaseModel):
-    application_id: Optional[str] = None
+    application_id: Optional[str] = Field(default=None, max_length=64)
     job_requirements: ParsedJobRequirements
     tailored_cv: TailoredCV
-    baseline_score: Optional[int] = None
+    baseline_score: Optional[int] = Field(default=None, ge=0, le=100)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
 
 
 class ATSOptimizeRequest(BaseModel):
-    application_id: Optional[str] = None
+    application_id: Optional[str] = Field(default=None, max_length=64)
     job_requirements: ParsedJobRequirements
     master_cv: MasterCV
     tailored_cv: TailoredCV
     accepted_suggestion_ids: list[str] = Field(default_factory=list)
     all_suggestions: list[ATSSuggestion] = Field(default_factory=list)
-    baseline_score: Optional[int] = None
+    baseline_score: Optional[int] = Field(default=None, ge=0, le=100)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
 
 
 class ATSOptimizeResponse(BaseModel):

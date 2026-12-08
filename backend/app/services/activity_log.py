@@ -12,16 +12,30 @@ from pydantic import BaseModel
 
 LogLevel = Literal["info", "warning", "error"]
 
-_SECRET_PATTERNS = [
-    re.compile(r"AIza[0-9A-Za-z\-_]{20,}"),
-    re.compile(r"(api[_-]?key\s*[=:]\s*)([^\s,;\"']+)", re.IGNORECASE),
+_SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
+    (re.compile(r"AIza[0-9A-Za-z\-_]{20,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bsk-[A-Za-z0-9\-_]{16,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED_TOKEN]"),
+    (re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
+    (
+        re.compile(
+            r"((?:x-gemini-api-key|x-app-token|api[_-]?key|token|secret|password|authorization)\s*[=:]\s*)([^\s,;\"']+)",
+            re.IGNORECASE,
+        ),
+        r"\1[REDACTED]",
+    ),
+    (re.compile(r"/(?:Users|home)/[^/\s'\"]+(?:/[^\s'\"]*)*"), "[LOCAL_PATH]"),
+    (
+        re.compile(r"/(?:private/)?(?:var/folders|tmp)/[^\s'\"]+"),
+        "[TEMP_PATH]",
+    ),
 ]
 
 
 def sanitize_log_text(text: str) -> str:
     cleaned = text
-    cleaned = _SECRET_PATTERNS[0].sub("[REDACTED_API_KEY]", cleaned)
-    cleaned = _SECRET_PATTERNS[1].sub(r"\1[REDACTED]", cleaned)
+    for pattern, repl in _SECRET_PATTERNS:
+        cleaned = pattern.sub(repl, cleaned)
     return cleaned
 
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.schemas.ats import ATSScoreReport
 from app.schemas.cv import (
@@ -17,26 +17,28 @@ from app.schemas.cv import (
 )
 from app.schemas.job import ParsedJobRequirements, PastedJobInput
 
+LangKey = Literal["de", "en"]
+
 
 class GapItem(BaseModel):
-    requirement: str
+    requirement: str = Field(max_length=500)
     category: Literal["likely_unmentioned", "hard_gap"]
-    reason: str
-    found_in_side_cv: Optional[str] = None
+    reason: str = Field(max_length=2000)
+    found_in_side_cv: Optional[str] = Field(default=None, max_length=200)
 
 
 class QuestionnaireQuestion(BaseModel):
-    id: str
-    question: str
-    target_requirement: str
-    hint: str = ""
+    id: str = Field(max_length=64)
+    question: str = Field(max_length=1000)
+    target_requirement: str = Field(max_length=500)
+    hint: str = Field(default="", max_length=1000)
 
 
 class QuestionnaireAnswer(BaseModel):
-    question_id: str
-    question: str
-    answer: str
-    target_requirement: str = ""
+    question_id: str = Field(max_length=64)
+    question: str = Field(max_length=1000)
+    answer: str = Field(max_length=5000)
+    target_requirement: str = Field(default="", max_length=500)
 
 
 class AnalyzeRequest(BaseModel):
@@ -57,7 +59,7 @@ class AnalyzeResponse(BaseModel):
 
 
 class TailorRequest(BaseModel):
-    application_id: Optional[str] = None
+    application_id: Optional[str] = Field(default=None, max_length=64)
     job: PastedJobInput
     job_requirements: ParsedJobRequirements
     language_mode: LanguageMode = LanguageMode.BOTH
@@ -65,38 +67,49 @@ class TailorRequest(BaseModel):
     side_cv_ids: Optional[list[str]] = None
     answers: list[QuestionnaireAnswer] = Field(default_factory=list)
     save_answers_to_memory: bool = True
-    baseline_ats_score: Optional[int] = None
+    baseline_ats_score: Optional[int] = Field(default=None, ge=0, le=100)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
 
 
 class TailorResponse(BaseModel):
     application_id: str
     language_mode: LanguageMode
-    tailored_cvs: dict[str, TailoredCV]
-    latex_sources: dict[str, str]
-    ats_reports: dict[str, ATSScoreReport] = Field(default_factory=dict)
+    tailored_cvs: dict[LangKey, TailoredCV]
+    latex_sources: dict[LangKey, str]
+    ats_reports: dict[LangKey, ATSScoreReport] = Field(default_factory=dict)
     saved_memory_count: int = 0
+    model_used: Optional[str] = None
 
 
 class ExportRequest(BaseModel):
-    application_id: Optional[str] = None
-    tailored_cvs: dict[str, TailoredCV]
-    latex_overrides: dict[str, str] = Field(default_factory=dict)
+    application_id: Optional[str] = Field(default=None, max_length=64)
+    tailored_cvs: dict[LangKey, TailoredCV]
+    latex_overrides: dict[LangKey, str] = Field(default_factory=dict)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
     layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
     format: Literal["pdf", "tex", "zip"] = "pdf"
-    language: Optional[Literal["de", "en"]] = None
+    language: Optional[LangKey] = None
+
+    @model_validator(mode="after")
+    def _check_language_keys_match(self) -> "ExportRequest":
+        for key, tcv in self.tailored_cvs.items():
+            if tcv.language != key:
+                raise ValueError(
+                    f"Language key mismatch: dict key '{key}' does not match TailoredCV.language '{tcv.language}'."
+                )
+        return self
 
 
 class CompileLatexRequest(BaseModel):
-    application_id: Optional[str] = None
-    language: Literal["de", "en"] = "de"
-    latex_source: str = Field(min_length=10)
+    application_id: Optional[str] = Field(default=None, max_length=64)
+    language: LangKey = "de"
+    latex_source: str = Field(min_length=10, max_length=300_000)
     layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
 
 
 class RenderPreviewRequest(BaseModel):
-    application_id: Optional[str] = None
+    application_id: Optional[str] = Field(default=None, max_length=64)
     tailored_cv: TailoredCV
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
     layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
@@ -122,15 +135,15 @@ class ApplicationSummary(BaseModel):
     custom_title: str = ""
     pinned: bool = False
     language_mode: LanguageMode = LanguageMode.BOTH
-    baseline_ats_score: Optional[int] = None
-    latest_ats_scores: dict[str, int] = Field(default_factory=dict)
+    baseline_ats_score: Optional[int] = Field(default=None, ge=0, le=100)
+    latest_ats_scores: dict[LangKey, int] = Field(default_factory=dict)
     updated_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )
 
 
 class ApplicationPatchRequest(BaseModel):
-    custom_title: Optional[str] = None
+    custom_title: Optional[str] = Field(default=None, max_length=200)
     pinned: Optional[bool] = None
 
 
@@ -138,15 +151,18 @@ class ApplicationRecord(BaseModel):
     application_id: str
     job: PastedJobInput
     job_requirements: ParsedJobRequirements
-    custom_title: str = ""
+    custom_title: str = Field(default="", max_length=200)
     pinned: bool = False
     language_mode: LanguageMode = LanguageMode.BOTH
-    baseline_ats_score: Optional[int] = None
+    baseline_ats_score: Optional[int] = Field(default=None, ge=0, le=100)
+    selected_side_cv_ids: Optional[list[str]] = None
+    german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
     questions: list[QuestionnaireQuestion] = Field(default_factory=list)
     answers: list[QuestionnaireAnswer] = Field(default_factory=list)
-    tailored_cvs: dict[str, TailoredCV] = Field(default_factory=dict)
-    latex_sources: dict[str, str] = Field(default_factory=dict)
-    ats_reports: dict[str, ATSScoreReport] = Field(default_factory=dict)
+    tailored_cvs: dict[LangKey, TailoredCV] = Field(default_factory=dict)
+    latex_sources: dict[LangKey, str] = Field(default_factory=dict)
+    ats_reports: dict[LangKey, ATSScoreReport] = Field(default_factory=dict)
     created_at: str = Field(
         default_factory=lambda: datetime.now(timezone.utc).isoformat()
     )

@@ -19,11 +19,34 @@ from app.services.cv_importer import (
     extract_text_from_upload,
     import_master_cv_from_upload,
 )
-from app.services.gemini_client import GeminiService
-from app.services.photo_processor import sanitize_and_normalize_photo
+from app.services.llm.base import LLMProvider
+from app.services.photo_processor import MAX_PHOTO_BYTES, sanitize_and_normalize_photo
 from app.storage.local_store import LocalStore
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
+
+MAX_DOCUMENT_BYTES = 15 * 1024 * 1024
+_UPLOAD_CHUNK_SIZE = 64 * 1024
+
+
+async def _read_upload_bounded(
+    upload: UploadFile, max_bytes: int, limit_label: str
+) -> bytes:
+    """Stream-read an UploadFile in fixed chunks and abort with HTTP 413 before exhausting RAM."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await upload.read(_UPLOAD_CHUNK_SIZE)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded file exceeds the {limit_label} limit.",
+            )
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 @router.get("", response_model=ProfileBundle)
@@ -44,14 +67,9 @@ async def import_master_cv(
     file: UploadFile = File(...),
     save: bool = Form(default=True),
     store: LocalStore = Depends(get_store),
-    gemini: GeminiService = Depends(get_gemini_service),
+    gemini: LLMProvider = Depends(get_gemini_service),
 ) -> MasterCV:
-    content = await file.read()
-    if len(content) > 15 * 1024 * 1024:
-        raise HTTPException(
-            status_code=413,
-            detail="Uploaded file exceeds the 15 MB limit. Please compress the PDF and try again.",
-        )
+    content = await _read_upload_bounded(file, MAX_DOCUMENT_BYTES, "15 MB")
     try:
         parsed = await run_in_threadpool(
             import_master_cv_from_upload,
@@ -63,7 +81,7 @@ async def import_master_cv(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     if save:
-        store.save_master_cv(parsed)
+        await run_in_threadpool(store.save_master_cv, parsed)
     return parsed
 
 
@@ -88,14 +106,9 @@ async def upload_side_cv(
     label: str = Form(...),
     file: UploadFile = File(...),
     store: LocalStore = Depends(get_store),
-    gemini: GeminiService = Depends(get_gemini_service),
+    gemini: LLMProvider = Depends(get_gemini_service),
 ) -> SideCV:
-    content = await file.read()
-    if len(content) > 15 * 1024 * 1024:
-        raise HTTPException(
-            status_code=413,
-            detail="Uploaded file exceeds the 15 MB limit.",
-        )
+    content = await _read_upload_bounded(file, MAX_DOCUMENT_BYTES, "15 MB")
     try:
         raw_text, source_type = await run_in_threadpool(
             extract_text_from_upload,
@@ -103,14 +116,15 @@ async def upload_side_cv(
             content,
             gemini,
         )
-        return store.add_side_cv(
+        return await run_in_threadpool(
+            store.add_side_cv,
             SideCVCreate(
                 label=label,
                 content=raw_text,
                 source_type=source_type,  # type: ignore[arg-type]
                 filename=file.filename or "",
                 active=True,
-            )
+            ),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -125,7 +139,8 @@ def toggle_side_cv(
     try:
         return store.toggle_side_cv(side_cv_id, payload.active)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        msg = str(exc.args[0]) if exc.args else "Side CV not found."
+        raise HTTPException(status_code=404, detail=msg) from exc
 
 
 @router.delete("/side-cvs/{side_cv_id}")
@@ -137,7 +152,8 @@ def delete_side_cv(
         store.delete_side_cv(side_cv_id)
         return {"status": "deleted", "id": side_cv_id}
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        msg = str(exc.args[0]) if exc.args else "Side CV not found."
+        raise HTTPException(status_code=404, detail=msg) from exc
 
 
 @router.patch("/qa-memory/{entry_id}", response_model=QAMemoryEntry)
@@ -149,7 +165,8 @@ def update_qa_memory(
     try:
         return store.update_qa_memory(entry_id, payload.answer)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        msg = str(exc.args[0]) if exc.args else "Q&A memory entry not found."
+        raise HTTPException(status_code=404, detail=msg) from exc
 
 
 @router.delete("/qa-memory/{entry_id}")
@@ -161,7 +178,8 @@ def delete_qa_memory(
         store.delete_qa_memory(entry_id)
         return {"status": "deleted", "id": entry_id}
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        msg = str(exc.args[0]) if exc.args else "Q&A memory entry not found."
+        raise HTTPException(status_code=404, detail=msg) from exc
 
 
 @router.get("/photo")
@@ -182,7 +200,7 @@ async def upload_profile_photo(
     aspect: str = Form(default="portrait"),
     store: LocalStore = Depends(get_store),
 ) -> dict[str, object]:
-    raw_bytes = await file.read()
+    raw_bytes = await _read_upload_bounded(file, MAX_PHOTO_BYTES, "10 MB")
     aspect_mode = "square" if aspect == "square" else "portrait"
     try:
         normalized_jpeg = await run_in_threadpool(
@@ -194,7 +212,7 @@ async def upload_profile_photo(
         activity_log.add("warning", "photo", f"Rejected photo upload: {exc}")
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    store.save_profile_photo(normalized_jpeg)
+    await run_in_threadpool(store.save_profile_photo, normalized_jpeg)
     activity_log.add(
         "info",
         "photo",

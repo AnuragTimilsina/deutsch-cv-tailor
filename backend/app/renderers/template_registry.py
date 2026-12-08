@@ -3,6 +3,21 @@ from __future__ import annotations
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+from pydantic import BaseModel
+
+
+class LatexTemplateSpecSchema(BaseModel):
+    id: str
+    name: str
+    short_name: str
+    description: str
+    de_template: str
+    en_template: str
+    supports_photo: bool = True
+    ats_optimized: bool = True
+    default_photo_shape: Literal["rectangle", "rounded", "circle"] = "rounded"
+    recommended_for: str = ""
+
 
 @dataclass(frozen=True)
 class LatexTemplateSpec:
@@ -74,7 +89,7 @@ TEMPLATE_REGISTRY: dict[str, LatexTemplateSpec] = {
         de_template="german_moderncv.tex.j2",
         en_template="german_moderncv.tex.j2",
         supports_photo=True,
-        ats_optimized=True,
+        ats_optimized=False,
         default_photo_shape="rectangle",
         recommended_for="German Mittelstand & Corporate",
     ),
@@ -94,11 +109,15 @@ TEMPLATE_REGISTRY: dict[str, LatexTemplateSpec] = {
 
 
 def get_template_spec(template_id: str = DEFAULT_TEMPLATE_ID) -> LatexTemplateSpec:
-    return TEMPLATE_REGISTRY.get(template_id) or TEMPLATE_REGISTRY[DEFAULT_TEMPLATE_ID]
+    spec = TEMPLATE_REGISTRY.get(template_id)
+    if spec is None:
+        valid = ", ".join(TEMPLATE_REGISTRY.keys())
+        raise ValueError(f"Unknown template_id '{template_id}'. Valid templates: {valid}")
+    return spec
 
 
-def list_templates() -> list[dict[str, object]]:
-    return [asdict(spec) for spec in TEMPLATE_REGISTRY.values()]
+def list_templates() -> list[LatexTemplateSpecSchema]:
+    return [LatexTemplateSpecSchema(**asdict(spec)) for spec in TEMPLATE_REGISTRY.values()]
 
 
 def resolve_template_filename(

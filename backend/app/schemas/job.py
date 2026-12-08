@@ -6,10 +6,14 @@ from pydantic import BaseModel, Field
 
 
 class PastedJobInput(BaseModel):
-    description: str = Field(min_length=20, description="Pasted job description text")
-    role_title: str = ""
-    company: str = ""
-    source_url: str = ""
+    description: str = Field(
+        min_length=20,
+        max_length=50_000,
+        description="Pasted job description text",
+    )
+    role_title: str = Field(default="", max_length=200)
+    company: str = Field(default="", max_length=200)
+    source_url: str = Field(default="", max_length=500)
 
 
 class ParsedJobRequirements(BaseModel):
