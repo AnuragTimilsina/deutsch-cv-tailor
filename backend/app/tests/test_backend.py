@@ -297,6 +297,25 @@ def test_direct_latex_to_pdf_compilation_and_ats_parseability() -> None:
     assert "max" in normalized
     assert "fastapi" in normalized
 
+    # Regression check: long CV in sidebar_modern must flow cleanly from page 1 (never blank page 1)
+    long_cv = _sample_cv()
+    long_cv.experience = long_cv.experience * 8
+    tex_sidebar = render_cv_latex(
+        long_cv,
+        language="de",
+        layout_options=LayoutStyleOptions(
+            template_id="sidebar_modern",
+            include_photo=False,
+        ),
+        has_photo=False,
+    )
+    sb_res = compile_latex_to_pdf(tex_sidebar)
+    assert sb_res.success and sb_res.pdf_bytes is not None, sb_res.log
+    sb_reader = PdfReader(io.BytesIO(sb_res.pdf_bytes))
+    assert len(sb_reader.pages) >= 2
+    assert len((sb_reader.pages[0].extract_text() or "").strip()) > 200
+    assert len((sb_reader.pages[1].extract_text() or "").strip()) > 100
+
 
 def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
     store = LocalStore(data_dir=tmp_path, max_side_cvs=3)

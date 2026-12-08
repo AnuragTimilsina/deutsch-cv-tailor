@@ -40,77 +40,88 @@
 
 \begin{document}
 
-% --- Two-Column Modern Sidebar (AltaCV Inspired) ---
-\noindent
-{\setlength{\fboxsep}{0pt}\colorbox{sidebarbg}{%
-\begin{minipage}[t][26.2cm][t]{0.30\textwidth}
-  \vspace{8pt}
-  \hspace{8pt}\begin{minipage}{0.88\linewidth}
-    \BLOCK{if show_photo_box}
-    \begin{center}
-      \VAR{render_photo_widget(2.8, 3.5, 1.45)}
-    \end{center}
-    \vspace{4pt}
-    \BLOCK{endif}
+% --- Two-Column Modern Sidebar (AltaCV Inspired, Multi-Page Safe) ---
+% Sidebar sits in a zero-height anchor box on Page 1 so the right column flows
+% naturally across 1 or 2+ pages without ever pushing Page 1 onto Page 2.
+\noindent\makebox[0pt][l]{%
+  \vbox to 0pt{%
+    \setlength{\fboxsep}{8pt}%
+    \colorbox{sidebarbg}{%
+      \begin{minipage}[t][26.0cm][t]{\dimexpr0.30\textwidth-16pt\relax}
+        \BLOCK{if show_photo_box}
+        \begin{center}
+          \VAR{render_photo_widget(2.8, 3.5, 1.45)}
+        \end{center}
+        \vspace{4pt}
+        \BLOCK{endif}
 
-    {\Large\bfseries\color{accent} \VAR{cv.contact.full_name | tex}}
-    \BLOCK{if cv.contact.headline}
-      \\[3pt]
-      {\footnotesize\color{muted} \VAR{cv.contact.headline | tex}}
-    \BLOCK{endif}
+        {\Large\bfseries\color{accent} \VAR{cv.contact.full_name | tex}}
+        \BLOCK{if cv.contact.headline}
+          \\[3pt]
+          {\footnotesize\color{muted} \VAR{cv.contact.headline | tex}}
+        \BLOCK{endif}
 
-    \sideheading{\VAR{labels.contact}}
-    {\footnotesize
-      \BLOCK{if cv.contact.location}\VAR{cv.contact.location | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if cv.contact.email}\VAR{cv.contact.email | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if cv.contact.phone}\VAR{cv.contact.phone | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if cv.contact.github}\VAR{cv.contact.github | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if cv.contact.linkedin}\VAR{cv.contact.linkedin | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if cv.contact.website}\VAR{cv.contact.website | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{if opts.include_personal_details}
-        \BLOCK{if cv.contact.date_of_birth}\textbf{\VAR{labels.dob}:} \VAR{cv.contact.date_of_birth | tex}\\[2pt]\BLOCK{endif}
-        \BLOCK{if cv.contact.nationality}\textbf{\VAR{labels.nationality}:} \VAR{cv.contact.nationality | tex}\\[2pt]\BLOCK{endif}
-        \BLOCK{if cv.contact.work_permit}\textbf{\VAR{labels.work_permit}:} \VAR{cv.contact.work_permit | tex}\\[2pt]\BLOCK{endif}
-      \BLOCK{endif}
-    }
+        \sideheading{\VAR{labels.contact}}
+        {\footnotesize
+          \BLOCK{if cv.contact.location}\VAR{cv.contact.location | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if cv.contact.email}\VAR{cv.contact.email | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if cv.contact.phone}\VAR{cv.contact.phone | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if cv.contact.github}\VAR{cv.contact.github | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if cv.contact.linkedin}\VAR{cv.contact.linkedin | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if cv.contact.website}\VAR{cv.contact.website | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{if opts.include_personal_details}
+            \BLOCK{if cv.contact.date_of_birth}\textbf{\VAR{labels.dob}:} \VAR{cv.contact.date_of_birth | tex}\\[2pt]\BLOCK{endif}
+            \BLOCK{if cv.contact.nationality}\textbf{\VAR{labels.nationality}:} \VAR{cv.contact.nationality | tex}\\[2pt]\BLOCK{endif}
+            \BLOCK{if cv.contact.work_permit}\textbf{\VAR{labels.work_permit}:} \VAR{cv.contact.work_permit | tex}\\[2pt]\BLOCK{endif}
+          \BLOCK{endif}
+        }
 
-    \BLOCK{if cv.skills}
-    \sideheading{\VAR{labels.skills}}
-    {\footnotesize
-      \BLOCK{for sg in cv.skills}
-        \textbf{\VAR{sg.category | tex}:}\\
-        \VAR{sg.items | map('tex') | join(', ')}\\[4pt]
-      \BLOCK{endfor}
-    }
-    \BLOCK{endif}
+        \BLOCK{if cv.skills}
+        \sideheading{\VAR{labels.skills}}
+        {\footnotesize
+          \BLOCK{for sg in cv.skills}
+            \textbf{\VAR{sg.category | tex}:}\\
+            \VAR{sg.items | map('tex') | join(', ')}\\[4pt]
+          \BLOCK{endfor}
+        }
+        \BLOCK{endif}
 
-    \BLOCK{if cv.languages}
-    \sideheading{\VAR{labels.languages}}
-    {\footnotesize
-      \BLOCK{for spoken in cv.languages}
-        \textbf{\VAR{spoken.language | tex}} \hfill \textcolor{muted}{\VAR{spoken.level | tex}}\\[2pt]
-      \BLOCK{endfor}
-    }
-    \BLOCK{endif}
+        \BLOCK{if cv.languages}
+        \sideheading{\VAR{labels.languages}}
+        {\footnotesize
+          \BLOCK{for spoken in cv.languages}
+            \textbf{\VAR{spoken.language | tex}} \hfill \textcolor{muted}{\VAR{spoken.level | tex}}\\[2pt]
+          \BLOCK{endfor}
+        }
+        \BLOCK{endif}
 
-    \BLOCK{if cv.certifications}
-    \sideheading{\VAR{labels.certifications}}
-    {\footnotesize
-      \BLOCK{for cert in cv.certifications}
-        \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.date} (\VAR{cert.date | tex})\BLOCK{endif}\\[3pt]
-      \BLOCK{endfor}
-    }
-    \BLOCK{endif}
+        \BLOCK{if cv.certifications}
+        \sideheading{\VAR{labels.certifications}}
+        {\footnotesize
+          \BLOCK{for cert in cv.certifications}
+            \textbf{\VAR{cert.name | tex}}\BLOCK{if cert.date} (\VAR{cert.date | tex})\BLOCK{endif}\\[3pt]
+          \BLOCK{endfor}
+        }
+        \BLOCK{endif}
 
-    \BLOCK{if cv.hobbies}
-    \sideheading{\VAR{labels.hobbies}}
-    {\footnotesize \VAR{cv.hobbies | map('tex') | join(' $\\cdot$ ')}}
-    \BLOCK{endif}
-  \end{minipage}
-\end{minipage}%
-}}%
-\hfill
-\begin{minipage}[t]{0.66\textwidth}
+        \BLOCK{if cv.hobbies}
+        \sideheading{\VAR{labels.hobbies}}
+        {\footnotesize \VAR{cv.hobbies | map('tex') | join(' $\\cdot$ ')}}
+        \BLOCK{endif}
+      \end{minipage}%
+    }%
+    \vss
+  }%
+}%
+\vspace*{-\baselineskip}%
+\begin{list}{}{%
+  \setlength{\leftmargin}{0.33\textwidth}%
+  \setlength{\rightmargin}{0pt}%
+  \setlength{\topsep}{0pt}%
+  \setlength{\partopsep}{0pt}%
+  \setlength{\parsep}{0pt}%
+  \setlength{\itemsep}{0pt}%
+}\item[]
   \BLOCK{if cv.summary}
   \mainheading{\VAR{labels.summary}}
   {\small \VAR{cv.summary | tex}}
@@ -182,6 +193,6 @@
   \hfill
   {\footnotesize \VAR{cv.contact.full_name | tex}}
   \BLOCK{endif}
-\end{minipage}
+\end{list}
 
 \end{document}
