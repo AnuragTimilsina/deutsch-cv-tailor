@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
 from app.api.deps import get_gemini_service, get_store
@@ -13,11 +14,13 @@ from app.schemas.cv import (
     SideCVToggle,
 )
 from app.schemas.workflow import ProfileBundle
+from app.services.activity_log import activity_log
 from app.services.cv_importer import (
     extract_text_from_upload,
     import_master_cv_from_upload,
 )
 from app.services.gemini_client import GeminiService
+from app.services.photo_processor import sanitize_and_normalize_photo
 from app.storage.local_store import LocalStore
 
 router = APIRouter(prefix="/api/profile", tags=["profile"])
@@ -159,3 +162,55 @@ def delete_qa_memory(
         return {"status": "deleted", "id": entry_id}
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.get("/photo")
+def get_profile_photo(store: LocalStore = Depends(get_store)) -> Response:
+    photo = store.get_profile_photo_bytes()
+    if not photo:
+        raise HTTPException(status_code=404, detail="No profile photo uploaded.")
+    return Response(
+        content=photo,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@router.post("/photo")
+async def upload_profile_photo(
+    file: UploadFile = File(...),
+    aspect: str = Form(default="portrait"),
+    store: LocalStore = Depends(get_store),
+) -> dict[str, object]:
+    raw_bytes = await file.read()
+    aspect_mode = "square" if aspect == "square" else "portrait"
+    try:
+        normalized_jpeg = await run_in_threadpool(
+            sanitize_and_normalize_photo,
+            raw_bytes,
+            aspect_mode,
+        )
+    except ValueError as exc:
+        activity_log.add("warning", "photo", f"Rejected photo upload: {exc}")
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    store.save_profile_photo(normalized_jpeg)
+    activity_log.add(
+        "info",
+        "photo",
+        f"Saved sanitized CV profile photo ({len(normalized_jpeg) // 1024} KB, {aspect_mode}).",
+    )
+    return {
+        "has_photo": True,
+        "size_bytes": len(normalized_jpeg),
+        "aspect": aspect_mode,
+    }
+
+
+@router.delete("/photo")
+def delete_profile_photo(
+    store: LocalStore = Depends(get_store),
+) -> dict[str, object]:
+    store.delete_profile_photo()
+    activity_log.add("info", "photo", "Removed saved CV profile photo.")
+    return {"has_photo": False}

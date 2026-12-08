@@ -42,6 +42,27 @@ class LocalStore:
     def qa_memory_path(self) -> Path:
         return self.data_dir / "qa_memory.json"
 
+    @property
+    def profile_photo_path(self) -> Path:
+        return self.data_dir / "profile_photo.jpg"
+
+    # --- Profile Photo ---
+    def has_profile_photo(self) -> bool:
+        return self.profile_photo_path.is_file() and self.profile_photo_path.stat().st_size > 0
+
+    def get_profile_photo_bytes(self) -> Optional[bytes]:
+        if not self.has_profile_photo():
+            return None
+        return self.profile_photo_path.read_bytes()
+
+    def save_profile_photo(self, jpeg_bytes: bytes) -> Path:
+        self.profile_photo_path.write_bytes(jpeg_bytes)
+        return self.profile_photo_path
+
+    def delete_profile_photo(self) -> None:
+        if self.profile_photo_path.exists():
+            self.profile_photo_path.unlink()
+
     # --- Master CV ---
     def get_master_cv(self) -> MasterCV:
         if not self.master_profile_path.exists():
@@ -171,6 +192,7 @@ class LocalStore:
             master_cv=self.get_master_cv(),
             side_cvs=self.list_side_cvs(),
             qa_memory=self.list_qa_memory(),
+            has_photo=self.has_profile_photo(),
         )
 
     # --- Applications History ---

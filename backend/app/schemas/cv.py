@@ -142,6 +142,13 @@ class GermanCVOptions(BaseModel):
     signature_date: str = ""
 
 
+class LayoutStyleOptions(BaseModel):
+    template_id: str = "ats_classic"
+    accent_color: str = "#183A63"
+    include_photo: bool = False
+    photo_shape: Literal["rectangle", "rounded", "circle"] = "rounded"
+
+
 class TailoredCV(BaseModel):
     language: Literal["de", "en"]
     cv: MasterCV

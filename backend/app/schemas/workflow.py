@@ -9,6 +9,7 @@ from app.schemas.ats import ATSScoreReport
 from app.schemas.cv import (
     GermanCVOptions,
     LanguageMode,
+    LayoutStyleOptions,
     MasterCV,
     QAMemoryEntry,
     SideCV,
@@ -82,6 +83,7 @@ class ExportRequest(BaseModel):
     tailored_cvs: dict[str, TailoredCV]
     latex_overrides: dict[str, str] = Field(default_factory=dict)
     german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
     format: Literal["pdf", "tex", "zip"] = "pdf"
     language: Optional[Literal["de", "en"]] = None
 
@@ -92,10 +94,24 @@ class CompileLatexRequest(BaseModel):
     latex_source: str = Field(min_length=10)
 
 
+class RenderPreviewRequest(BaseModel):
+    application_id: Optional[str] = None
+    tailored_cv: TailoredCV
+    german_options: GermanCVOptions = Field(default_factory=GermanCVOptions)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
+
+
+class RenderPreviewResponse(BaseModel):
+    latex_source: str
+    template_id: str
+    photo_embedded: bool
+
+
 class ProfileBundle(BaseModel):
     master_cv: MasterCV
     side_cvs: list[SideCV] = Field(default_factory=list)
     qa_memory: list[QAMemoryEntry] = Field(default_factory=list)
+    has_photo: bool = False
 
 
 class ApplicationSummary(BaseModel):
