@@ -6,7 +6,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.middleware.trustedhost import TrustedHostMiddleware
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.ats import router as ats_router
 from app.api.profile import router as profile_router
@@ -23,16 +25,88 @@ _CSRF_HEADER_VALUE = "DeutschCVTailor"
 
 _bootstrap_settings = get_settings()
 
+
+class SecurityAndCSRFMiddleware:
+    """Pure ASGI middleware defending local API routes against cross-site CSRF and optional token auth."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        method: str = (scope.get("method") or "GET").upper()
+        headers = Headers(scope=scope)
+
+        async def _reject(status_code: int, detail: str) -> None:
+            response = JSONResponse(status_code=status_code, content={"detail": detail})
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("Referrer-Policy", "no-referrer")
+            await response(scope, receive, send)
+
+        if path.startswith("/api/"):
+            current_settings = get_settings()
+
+            # 1. Optional bearer/header token auth when APP_API_TOKEN is configured
+            expected_token = (current_settings.app_api_token or "").strip()
+            if expected_token and path != "/api/health" and method != "OPTIONS":
+                auth_header = headers.get("authorization", "")
+                bearer = (
+                    auth_header[7:].strip()
+                    if auth_header.lower().startswith("bearer ")
+                    else ""
+                )
+                provided = bearer or headers.get("x-app-token", "").strip()
+                if not provided or not hmac.compare_digest(provided, expected_token):
+                    await _reject(401, "Unauthorized: invalid or missing API token.")
+                    return
+
+            # 2. Cross-origin / CSRF protection for all mutating API requests
+            if method in _MUTATING_METHODS:
+                sec_fetch_site = (headers.get("sec-fetch-site") or "").strip().lower()
+                if sec_fetch_site and sec_fetch_site not in ("same-origin", "same-site", "none"):
+                    await _reject(403, "Forbidden: cross-site request blocked.")
+                    return
+
+                origin = (headers.get("origin") or "").strip()
+                allowed_origins = set(current_settings.cors_origins)
+                if origin and origin not in allowed_origins:
+                    await _reject(403, "Forbidden: untrusted Origin header.")
+                    return
+
+                # For browser-originated requests (Origin / Referer / Sec-Fetch-Mode present),
+                # require a non-simple custom header so CORS-simple form/fetch CSRF cannot succeed.
+                is_browser_req = bool(
+                    origin or headers.get("referer") or headers.get("sec-fetch-mode")
+                )
+                if is_browser_req:
+                    csrf_hdr = (headers.get(_CSRF_HEADER_NAME) or "").strip()
+                    if csrf_hdr != _CSRF_HEADER_VALUE:
+                        await _reject(403, "Forbidden: missing required CSRF protection header.")
+                        return
+
+        async def send_with_security_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                resp_headers = MutableHeaders(scope=message)
+                resp_headers.setdefault("X-Content-Type-Options", "nosniff")
+                resp_headers.setdefault("Referrer-Policy", "no-referrer")
+            await send(message)
+
+        await self.app(scope, receive, send_with_security_headers)
+
+
 app = FastAPI(
     title="Deutsch CV Tailor API",
     version="0.1.0",
     description="Open-source AI CV tailoring backend for German (Lebenslauf) and English ATS LaTeX CVs.",
 )
 
-app.add_middleware(
-    TrustedHostMiddleware,
-    allowed_hosts=_bootstrap_settings.allowed_hosts,
-)
+# Registered innermost -> outermost (Starlette executes middleware in reverse order):
+# TrustedHostMiddleware -> CORSMiddleware -> SecurityAndCSRFMiddleware -> routes
+app.add_middleware(SecurityAndCSRFMiddleware)
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,68 +129,10 @@ app.add_middleware(
     ],
 )
 
-
-@app.middleware("http")
-async def security_and_csrf_middleware(request: Request, call_next):
-    """Defend local API routes against DNS rebinding, cross-site CSRF, and optional token auth."""
-    path = request.url.path
-    if path.startswith("/api/"):
-        current_settings = get_settings()
-
-        # 1. Optional bearer/header token auth when APP_API_TOKEN is configured
-        expected_token = (current_settings.app_api_token or "").strip()
-        if expected_token and path != "/api/health" and request.method != "OPTIONS":
-            auth_header = request.headers.get("authorization", "")
-            bearer = (
-                auth_header[7:].strip()
-                if auth_header.lower().startswith("bearer ")
-                else ""
-            )
-            provided = bearer or request.headers.get("x-app-token", "").strip()
-            if not provided or not hmac.compare_digest(provided, expected_token):
-                return JSONResponse(
-                    status_code=401,
-                    content={"detail": "Unauthorized: invalid or missing API token."},
-                )
-
-        # 2. Cross-origin / CSRF protection for all mutating API requests
-        if request.method in _MUTATING_METHODS:
-            sec_fetch_site = (request.headers.get("sec-fetch-site") or "").strip().lower()
-            if sec_fetch_site and sec_fetch_site not in ("same-origin", "same-site", "none"):
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "Forbidden: cross-site request blocked."},
-                )
-
-            origin = (request.headers.get("origin") or "").strip()
-            allowed_origins = set(current_settings.cors_origins)
-            if origin and origin not in allowed_origins:
-                return JSONResponse(
-                    status_code=403,
-                    content={"detail": "Forbidden: untrusted Origin header."},
-                )
-
-            # For browser-originated requests (Origin / Referer / Sec-Fetch-Mode present),
-            # require a non-simple custom header so CORS-simple form/fetch CSRF cannot succeed.
-            is_browser_req = bool(
-                origin
-                or request.headers.get("referer")
-                or request.headers.get("sec-fetch-mode")
-            )
-            if is_browser_req:
-                csrf_hdr = (request.headers.get(_CSRF_HEADER_NAME) or "").strip()
-                if csrf_hdr != _CSRF_HEADER_VALUE:
-                    return JSONResponse(
-                        status_code=403,
-                        content={
-                            "detail": "Forbidden: missing required CSRF protection header."
-                        },
-                    )
-
-    response = await call_next(request)
-    response.headers.setdefault("X-Content-Type-Options", "nosniff")
-    response.headers.setdefault("Referrer-Policy", "no-referrer")
-    return response
+app.add_middleware(
+    TrustedHostMiddleware,
+    allowed_hosts=_bootstrap_settings.allowed_hosts,
+)
 
 
 @app.exception_handler(GeminiConfigurationError)
