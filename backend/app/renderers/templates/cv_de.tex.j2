@@ -1,20 +1,22 @@
 \BLOCK{from '_photo_macro.tex.j2' import render_photo_widget with context}
-\documentclass[10.5pt,a4paper]{article}
+\documentclass[10pt,a4paper]{article}
 
 \usepackage{iftex}
 \ifPDFTeX
   \usepackage[utf8]{inputenc}
   \usepackage[T1]{fontenc}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
 \fi
 \usepackage[ngerman]{babel}
 \usepackage[a4paper,left=1.5cm,right=1.5cm,top=1.35cm,bottom=1.35cm]{geometry}
 \usepackage{enumitem}
-\usepackage[hidelinks]{hyperref}
 \usepackage{titlesec}
 \usepackage{xcolor}
 \BLOCK{if show_real_photo}
 \usepackage{graphicx}
 \BLOCK{endif}
+\usepackage[hidelinks]{hyperref}
 
 \definecolor{accent}{RGB}{\VAR{accent_rgb}}
 \definecolor{muted}{RGB}{85, 95, 110}
@@ -49,6 +51,7 @@
     \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
     \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
     \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.website}\BLOCK{set _ = parts.append(cv.contact.website | tex)}\BLOCK{endif}
     \VAR{parts | join(" $\\cdot$ ")}
   }
   \BLOCK{if opts.include_personal_details}
@@ -111,7 +114,7 @@
 \BLOCK{if exp.bullets}
 \begin{itemize}
 \BLOCK{for b in exp.bullets}
-  \item \VAR{b | tex}
+  \item \VAR{b | tex_item}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -130,7 +133,7 @@
 \BLOCK{if edu.highlights}
 \begin{itemize}
 \BLOCK{for h in edu.highlights}
-  \item \VAR{h | tex}
+  \item \VAR{h | tex_item}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -145,7 +148,7 @@
 \BLOCK{if proj.bullets}
 \begin{itemize}
 \BLOCK{for b in proj.bullets}
-  \item \VAR{b | tex}
+  \item \VAR{b | tex_item}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -173,8 +176,8 @@
 
 \BLOCK{if cv.languages}
 \section{Sprachkenntnisse}
-\BLOCK{for lang in cv.languages}
-\textbf{\VAR{lang.language | tex}:} \VAR{lang.level | tex}\BLOCK{if not loop.last} \quad $\cdot$ \quad \BLOCK{endif}
+\BLOCK{for spoken in cv.languages}
+\textbf{\VAR{spoken.language | tex}:} \VAR{spoken.level | tex}\BLOCK{if not loop.last} \quad $\cdot$ \quad \BLOCK{endif}
 \BLOCK{endfor}
 \BLOCK{endif}
 

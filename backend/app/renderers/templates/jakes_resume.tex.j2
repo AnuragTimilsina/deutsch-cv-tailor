@@ -4,15 +4,17 @@
 \ifPDFTeX
   \usepackage[utf8]{inputenc}
   \usepackage[T1]{fontenc}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
 \fi
 \BLOCK{if lang == 'de'}
 \usepackage[ngerman]{babel}
 \BLOCK{endif}
 \usepackage[a4paper,left=1.15cm,right=1.15cm,top=1.0cm,bottom=1.0cm]{geometry}
 \usepackage{enumitem}
-\usepackage[hidelinks]{hyperref}
 \usepackage{titlesec}
 \usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
 
 \definecolor{accent}{RGB}{\VAR{accent_rgb}}
 \definecolor{muted}{RGB}{75, 85, 99}
@@ -59,6 +61,7 @@
     \BLOCK{if cv.contact.email}\BLOCK{set _ = parts.append(cv.contact.email | tex)}\BLOCK{endif}
     \BLOCK{if cv.contact.linkedin}\BLOCK{set _ = parts.append(cv.contact.linkedin | tex)}\BLOCK{endif}
     \BLOCK{if cv.contact.github}\BLOCK{set _ = parts.append(cv.contact.github | tex)}\BLOCK{endif}
+    \BLOCK{if cv.contact.website}\BLOCK{set _ = parts.append(cv.contact.website | tex)}\BLOCK{endif}
     \BLOCK{if cv.contact.location}\BLOCK{set _ = parts.append(cv.contact.location | tex)}\BLOCK{endif}
     \VAR{parts | join(" $|$ ")}
   }
@@ -82,7 +85,7 @@
   \item {\small \textbf{\VAR{labels.thesis}:} \VAR{edu.thesis | tex}}
 \BLOCK{endif}
 \BLOCK{for h in edu.highlights}
-  \item {\small \VAR{h | tex}}
+  \item {\small \VAR{h | tex_item}}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -99,7 +102,7 @@
 \BLOCK{if exp.bullets}
 \begin{itemize}
 \BLOCK{for b in exp.bullets}
-  \item {\small \VAR{b | tex}}
+  \item {\small \VAR{b | tex_item}}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -111,12 +114,12 @@
 \section{\VAR{labels.projects}}
 \BLOCK{for proj in cv.projects}
 \resumeProjectHeading
-  {\textbf{\VAR{proj.name | tex}}\BLOCK{if proj.tech_stack} $|$ \emph{\VAR{proj.tech_stack | map('tex') | join(', ')}}\BLOCK{endif}}
+  {\textbf{\VAR{proj.name | tex}}\BLOCK{if proj.role} -- \textit{\VAR{proj.role | tex}}\BLOCK{endif}\BLOCK{if proj.tech_stack} $|$ \emph{\VAR{proj.tech_stack | map('tex') | join(', ')}}\BLOCK{endif}}
   {\VAR{proj.date | tex}}
 \BLOCK{if proj.bullets}
 \begin{itemize}
 \BLOCK{for b in proj.bullets}
-  \item {\small \VAR{b | tex}}
+  \item {\small \VAR{b | tex_item}}
 \BLOCK{endfor}
 \end{itemize}
 \BLOCK{endif}
@@ -143,7 +146,11 @@
 \BLOCK{endif}
 
 \BLOCK{if cv.languages or cv.certifications or cv.hobbies}
-\section{\VAR{labels.languages}\BLOCK{if cv.hobbies} \& \VAR{labels.hobbies}\BLOCK{endif}}
+\BLOCK{set extra_titles = []}
+\BLOCK{if cv.languages}\BLOCK{set _ = extra_titles.append(labels.languages)}\BLOCK{endif}
+\BLOCK{if cv.certifications}\BLOCK{set _ = extra_titles.append(labels.certifications)}\BLOCK{endif}
+\BLOCK{if cv.hobbies}\BLOCK{set _ = extra_titles.append(labels.hobbies)}\BLOCK{endif}
+\section{\VAR{extra_titles | join(" \\& ")}}
 \begin{itemize}[leftmargin=0.1in, label={}, itemsep=1.5pt]
 \BLOCK{if cv.languages}
   \item {\small \textbf{\VAR{labels.languages}:} \BLOCK{for l in cv.languages}\VAR{l.language | tex} (\VAR{l.level | tex})\BLOCK{if not loop.last}, \BLOCK{endif}\BLOCK{endfor}}

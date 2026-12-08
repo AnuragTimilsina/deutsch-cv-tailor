@@ -5,17 +5,19 @@
 \ifPDFTeX
   \usepackage[utf8]{inputenc}
   \usepackage[T1]{fontenc}
+  \input{glyphtounicode}
+  \pdfgentounicode=1
 \fi
 \BLOCK{if lang == 'de'}
 \usepackage[ngerman]{babel}
 \BLOCK{endif}
 \usepackage[a4paper,left=1.1cm,right=1.1cm,top=1.1cm,bottom=1.1cm]{geometry}
 \usepackage{enumitem}
-\usepackage[hidelinks]{hyperref}
 \usepackage{xcolor}
 \BLOCK{if show_real_photo}
 \usepackage{graphicx}
 \BLOCK{endif}
+\usepackage[hidelinks]{hyperref}
 
 \definecolor{accent}{RGB}{\VAR{accent_rgb}}
 \definecolor{sidebarbg}{RGB}{243, 246, 250}
@@ -47,7 +49,8 @@
   \vbox to 0pt{%
     \setlength{\fboxsep}{8pt}%
     \colorbox{sidebarbg}{%
-      \begin{minipage}[t][26.0cm][t]{\dimexpr0.30\textwidth-16pt\relax}
+      \begin{minipage}[t]{\dimexpr0.30\textwidth-16pt\relax}
+        \raggedright\sloppy
         \BLOCK{if show_photo_box}
         \begin{center}
           \VAR{render_photo_widget(2.8, 3.5, 1.45)}
@@ -135,7 +138,7 @@
   \BLOCK{if exp.bullets}
   \begin{itemize}
   \BLOCK{for b in exp.bullets}
-    \item {\small \VAR{b | tex}}
+    \item {\small \VAR{b | tex_item}}
   \BLOCK{endfor}
   \end{itemize}
   \BLOCK{endif}
@@ -154,7 +157,7 @@
   \BLOCK{if edu.highlights}
   \begin{itemize}
   \BLOCK{for h in edu.highlights}
-    \item {\footnotesize \VAR{h | tex}}
+    \item {\footnotesize \VAR{h | tex_item}}
   \BLOCK{endfor}
   \end{itemize}
   \BLOCK{endif}
@@ -165,11 +168,11 @@
   \BLOCK{if cv.projects}
   \mainheading{\VAR{labels.projects}}
   \BLOCK{for proj in cv.projects}
-  \textbf{\VAR{proj.name | tex}}\BLOCK{if proj.tech_stack} {\footnotesize\color{muted}(\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif} \hfill {\footnotesize\color{muted} \VAR{proj.date | tex}}
+  \textbf{\VAR{proj.name | tex}}\BLOCK{if proj.role} -- \textit{\VAR{proj.role | tex}}\BLOCK{endif}\BLOCK{if proj.tech_stack} {\footnotesize\color{muted}(\VAR{proj.tech_stack | map('tex') | join(', ')})}\BLOCK{endif} \hfill {\footnotesize\color{muted} \VAR{proj.date | tex}}
   \BLOCK{if proj.bullets}
   \begin{itemize}
   \BLOCK{for b in proj.bullets}
-    \item {\small \VAR{b | tex}}
+    \item {\small \VAR{b | tex_item}}
   \BLOCK{endfor}
   \end{itemize}
   \BLOCK{endif}
