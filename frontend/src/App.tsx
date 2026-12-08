@@ -591,11 +591,11 @@ export default function App() {
             [lang]: opt.ats_report,
           },
         });
-        await refreshProfileAndApps();
         setOptimizationRevision((r) => r + 1);
         setNotice(
           `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%. Updated LaTeX preview is ready below.`
         );
+        await refreshProfileAndApps();
       }
     );
 

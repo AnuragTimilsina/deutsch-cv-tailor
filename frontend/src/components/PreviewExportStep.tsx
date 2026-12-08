@@ -349,6 +349,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     isModified,
     layoutOptions,
     onLatexSourceUpdated,
+    optimizationRevision,
     result.application_id,
   ]);
 
@@ -377,6 +378,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     activeLang,
     desiredSig,
     layoutOptions,
+    optimizationRevision,
     compileManual,
   ]);
 
