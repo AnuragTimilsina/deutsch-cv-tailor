@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime, timezone
 from enum import Enum
-import re
-from typing import Literal, Optional
+from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 

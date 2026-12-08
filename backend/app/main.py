@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hmac
-from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware

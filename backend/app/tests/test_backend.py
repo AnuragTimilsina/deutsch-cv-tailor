@@ -33,7 +33,6 @@ from app.schemas.cv import (
     EducationItem,
     ExperienceItem,
     GermanCVOptions,
-    LanguageMode,
     LayoutStyleOptions,
     MasterCV,
     ProjectItem,
@@ -42,7 +41,7 @@ from app.schemas.cv import (
     SpokenLanguage,
     TailoredCV,
 )
-from app.schemas.job import ParsedJobRequirements, PastedJobInput
+from app.schemas.job import ParsedJobRequirements
 from app.schemas.workflow import GapItem, QuestionnaireQuestion
 from app.services.activity_log import sanitize_log_text
 from app.services.ats_scorer import (
