@@ -42,6 +42,15 @@ export const PhotoCropModal: React.FC<Props> = ({
   }, [defaultAspect, open]);
 
   useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  useEffect(() => {
     return () => {
       if (imageUrl) URL.revokeObjectURL(imageUrl);
     };
@@ -97,7 +106,7 @@ export const PhotoCropModal: React.FC<Props> = ({
         setLocalError("Photo resolution is too small (minimum 60×60 px).");
         return;
       }
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
+      // Previous imageUrl is revoked cleanly by the useEffect([imageUrl]) cleanup
       imgElRef.current = probe;
       setImageUrl(url);
       setFilename(file.name || "profile_photo.jpg");
@@ -188,15 +197,28 @@ export const PhotoCropModal: React.FC<Props> = ({
   const dispH = imgSize ? imgSize.h * baseScale * zoom : 0;
 
   return (
-    <div className="modal-backdrop" onClick={onClose}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="photo-crop-modal-title"
+      onClick={onClose}
+    >
       <div
         className="modal-card"
         style={{ maxWidth: 520 }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="row-between" style={{ marginBottom: 12 }}>
-          <h3 style={{ margin: 0 }}>Upload &amp; Frame CV Photo</h3>
-          <button className="btn" onClick={onClose}>
+          <h3 id="photo-crop-modal-title" style={{ margin: 0 }}>
+            Upload &amp; Frame CV Photo
+          </h3>
+          <button
+            type="button"
+            className="btn"
+            aria-label="Close photo dialog"
+            onClick={onClose}
+          >
             <X size={15} />
           </button>
         </div>
@@ -250,8 +272,8 @@ export const PhotoCropModal: React.FC<Props> = ({
               Select Photo
               <input
                 type="file"
+                className="sr-only"
                 accept="image/jpeg,image/png,image/webp,image/gif"
-                style={{ display: "none" }}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f) handleFileChange(f);
@@ -333,8 +355,8 @@ export const PhotoCropModal: React.FC<Props> = ({
                 Pick Different Photo
                 <input
                   type="file"
+                  className="sr-only"
                   accept="image/jpeg,image/png,image/webp,image/gif"
-                  style={{ display: "none" }}
                   onChange={(e) => {
                     const f = e.target.files?.[0];
                     if (f) handleFileChange(f);

@@ -7,15 +7,21 @@ interface Props {
   onOptimize: (acceptedSuggestionIds: string[]) => void;
 }
 
+function buildInitialAccepted(report: ATSScoreReport): Record<string, boolean> {
+  const initial: Record<string, boolean> = {};
+  report.suggestions.forEach((s) => {
+    initial[s.id] = s.suggestion_type === "rephrase_existing";
+  });
+  return initial;
+}
+
 export const ATSScorePanel: React.FC<Props> = ({ report, busy, onOptimize }) => {
-  const [accepted, setAccepted] = useState<Record<string, boolean>>({});
+  const [accepted, setAccepted] = useState<Record<string, boolean>>(() =>
+    buildInitialAccepted(report)
+  );
 
   useEffect(() => {
-    const initial: Record<string, boolean> = {};
-    report.suggestions.forEach((s) => {
-      initial[s.id] = s.suggestion_type === "rephrase_existing";
-    });
-    setAccepted(initial);
+    setAccepted(buildInitialAccepted(report));
   }, [report]);
 
   const toggle = (id: string) =>

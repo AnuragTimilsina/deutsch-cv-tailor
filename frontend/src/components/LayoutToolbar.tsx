@@ -156,6 +156,7 @@ export const LayoutToolbar: React.FC<Props> = ({
             <button
               key={spec.id}
               type="button"
+              aria-pressed={selected}
               disabled={busy}
               className={`template-card ${selected ? "selected" : ""}`}
               onClick={() => handleSelectTemplate(spec)}
@@ -211,6 +212,8 @@ export const LayoutToolbar: React.FC<Props> = ({
                 key={sw.hex}
                 type="button"
                 title={sw.name}
+                aria-label={`Accent color ${sw.name}`}
+                aria-pressed={active}
                 disabled={busy}
                 onClick={() =>
                   onChangeLayout({ ...layoutOptions, accent_color: sw.hex })
@@ -311,6 +314,7 @@ export const LayoutToolbar: React.FC<Props> = ({
                       <button
                         key={sh.id}
                         type="button"
+                        aria-pressed={layoutOptions.photo_shape === sh.id}
                         disabled={busy}
                         className={`btn ${
                           layoutOptions.photo_shape === sh.id ? "primary" : ""
@@ -333,6 +337,7 @@ export const LayoutToolbar: React.FC<Props> = ({
                   type="button"
                   className="btn danger"
                   title="Remove saved photo"
+                  aria-label="Remove saved photo"
                   style={{ padding: "5px 8px" }}
                   disabled={busy}
                   onClick={onDeletePhoto}

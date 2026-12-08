@@ -4,7 +4,6 @@ import type {
   ApplicationRecord,
   ApplicationSummary,
   ATSOptimizeResponse,
-  ATSScoreReport,
   ATSSuggestion,
   GermanCVOptions,
   HealthStatus,
@@ -25,43 +24,145 @@ import type {
   TailorResponse,
 } from "../types";
 
+const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || "").replace(
+  /\/$/,
+  ""
+);
+
+const CSRF_HEADER: Record<string, string> = {
+  "X-Requested-With": "DeutschCVTailor",
+};
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+export function buildApiAssetUrl(path: string): string {
+  return apiUrl(path);
+}
+
 function buildHeaders(
-  session: SessionGeminiConfig,
-  isJson = true
+  session?: SessionGeminiConfig,
+  isJson = true,
+  isMutating = true
 ): Record<string, string> {
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = isMutating ? { ...CSRF_HEADER } : {};
   if (isJson) {
     headers["Content-Type"] = "application/json";
   }
-  if (session.apiKey.trim()) {
+  if (session?.apiKey.trim()) {
     headers["X-Gemini-Api-Key"] = session.apiKey.trim();
   }
-  if (session.model.trim()) {
+  if (session?.model.trim()) {
     headers["X-Gemini-Model"] = session.model.trim();
   }
   return headers;
 }
 
+function formatFastApiDetail(detail: unknown, fallback: string): string {
+  if (!detail) return fallback;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail
+      .map((item) => {
+        if (item && typeof item === "object") {
+          const rec = item as { loc?: unknown[]; msg?: string };
+          const field = Array.isArray(rec.loc)
+            ? rec.loc.filter((p) => p !== "body").join(".")
+            : "";
+          const msg = rec.msg || JSON.stringify(item);
+          return field ? `${field}: ${msg}` : msg;
+        }
+        return String(item);
+      })
+      .filter(Boolean);
+    return parts.length > 0 ? parts.join("; ") : fallback;
+  }
+  if (typeof detail === "object" && "message" in (detail as Record<string, unknown>)) {
+    return String((detail as { message: unknown }).message);
+  }
+  return String(detail);
+}
+
+async function extractResponseError(res: Response, fallbackPrefix: string): Promise<string> {
+  const fallback = `${fallbackPrefix} (${res.status})`;
+  try {
+    const body = await res.json();
+    return formatFastApiDetail(body?.detail, fallback);
+  } catch {
+    return fallback;
+  }
+}
+
+async function safeFetch(
+  input: string,
+  init?: RequestInit,
+  timeoutMs?: number
+): Promise<Response> {
+  let controller: AbortController | null = null;
+  let timer: number | null = null;
+  let externalSignal: AbortSignal | null = null;
+  let onExternalAbort: (() => void) | null = null;
+
+  const finalInit: RequestInit = { ...init };
+
+  if (timeoutMs && timeoutMs > 0) {
+    controller = new AbortController();
+    externalSignal = init?.signal ?? null;
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        onExternalAbort = () => controller?.abort();
+        externalSignal.addEventListener("abort", onExternalAbort);
+      }
+    }
+    timer = window.setTimeout(() => controller?.abort(), timeoutMs);
+    finalInit.signal = controller.signal;
+  }
+
+  try {
+    return await fetch(apiUrl(input), finalInit);
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") {
+      if (externalSignal?.aborted) {
+        throw err;
+      }
+      throw new Error(
+        `Request timed out after ${Math.round((timeoutMs || 0) / 1000)}s. Verify the backend is running and retry.`
+      );
+    }
+    if (err instanceof TypeError) {
+      throw new Error(
+        "Cannot reach the Deutsch CV Tailor backend (http://127.0.0.1:8000). Check that the server is running."
+      );
+    }
+    throw err;
+  } finally {
+    if (timer !== null) window.clearTimeout(timer);
+    if (externalSignal && onExternalAbort) {
+      externalSignal.removeEventListener("abort", onExternalAbort);
+    }
+  }
+}
+
 async function handleJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let detail = `Request failed (${res.status})`;
-    try {
-      const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      // ignore parse error
-    }
-    throw new Error(detail);
+    throw new Error(await extractResponseError(res, "Request failed"));
   }
   return (await res.json()) as T;
 }
 
-export async function fetchHealth(): Promise<HealthStatus> {
-  return handleJson<HealthStatus>(await fetch("/api/health"));
+export async function fetchHealth(signal?: AbortSignal): Promise<HealthStatus> {
+  return handleJson<HealthStatus>(await safeFetch("/api/health", { signal }, 15_000));
 }
 
-export async function fetchTemplates(): Promise<LatexTemplateSpec[]> {
-  return handleJson<LatexTemplateSpec[]>(await fetch("/api/templates"));
+export async function fetchTemplates(
+  signal?: AbortSignal
+): Promise<LatexTemplateSpec[]> {
+  return handleJson<LatexTemplateSpec[]>(
+    await safeFetch("/api/templates", { signal }, 15_000)
+  );
 }
 
 export async function uploadProfilePhoto(
@@ -73,53 +174,85 @@ export async function uploadProfilePhoto(
   form.append("file", file, filename);
   form.append("aspect", aspect);
   return handleJson(
-    await fetch("/api/profile/photo", {
-      method: "POST",
-      body: form,
-    })
+    await safeFetch(
+      "/api/profile/photo",
+      {
+        method: "POST",
+        headers: buildHeaders(undefined, false, true),
+        body: form,
+      },
+      30_000
+    )
   );
 }
 
 export async function deleteProfilePhoto(): Promise<{ has_photo: boolean }> {
   return handleJson(
-    await fetch("/api/profile/photo", { method: "DELETE" })
+    await safeFetch(
+      "/api/profile/photo",
+      { method: "DELETE", headers: buildHeaders(undefined, false, true) },
+      15_000
+    )
   );
 }
 
-export async function renderTemplatePreview(payload: {
-  application_id?: string;
-  tailored_cv: TailoredCV;
-  german_options: GermanCVOptions;
-  layout_options: LayoutStyleOptions;
-}): Promise<RenderPreviewResponse> {
+export async function renderTemplatePreview(
+  payload: {
+    application_id?: string;
+    tailored_cv: TailoredCV;
+    german_options: GermanCVOptions;
+    layout_options: LayoutStyleOptions;
+  },
+  signal?: AbortSignal
+): Promise<RenderPreviewResponse> {
   return handleJson<RenderPreviewResponse>(
-    await fetch("/api/render", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
+    await safeFetch(
+      "/api/render",
+      {
+        method: "POST",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify(payload),
+        signal,
+      },
+      30_000
+    )
   );
 }
 
-export async function fetchLogs(limit = 50): Promise<ActivityLogEntry[]> {
-  return handleJson<ActivityLogEntry[]>(await fetch(`/api/logs?limit=${limit}`));
+export async function fetchLogs(
+  limit = 50,
+  signal?: AbortSignal
+): Promise<ActivityLogEntry[]> {
+  return handleJson<ActivityLogEntry[]>(
+    await safeFetch(`/api/logs?limit=${encodeURIComponent(String(limit))}`, { signal }, 15_000)
+  );
 }
 
 export async function clearLogs(): Promise<void> {
-  await handleJson(await fetch("/api/logs", { method: "DELETE" }));
+  await handleJson(
+    await safeFetch(
+      "/api/logs",
+      { method: "DELETE", headers: buildHeaders(undefined, false, true) },
+      15_000
+    )
+  );
 }
 
-export async function fetchProfile(): Promise<ProfileBundle> {
-  return handleJson<ProfileBundle>(await fetch("/api/profile"));
+export async function fetchProfile(signal?: AbortSignal): Promise<ProfileBundle> {
+  return handleJson<ProfileBundle>(await safeFetch("/api/profile", { signal }, 15_000));
 }
 
 export async function saveMasterCV(cv: MasterCV): Promise<MasterCV> {
   return handleJson<MasterCV>(
-    await fetch("/api/profile", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(cv),
-    })
+    await safeFetch(
+      "/api/profile",
+      {
+        method: "PUT",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify(cv),
+      },
+      30_000
+    )
   );
 }
 
@@ -132,33 +265,17 @@ export async function importMasterCVFile(
   form.append("file", file);
   form.append("save", "true");
 
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 75000);
-  const onExternalAbort = () => controller.abort();
-  signal?.addEventListener("abort", onExternalAbort);
-
-  try {
-    const res = await fetch("/api/profile/import", {
+  const res = await safeFetch(
+    "/api/profile/import",
+    {
       method: "POST",
-      headers: buildHeaders(session, false),
+      headers: buildHeaders(session, false, true),
       body: form,
-      signal: controller.signal,
-    });
-    return await handleJson<MasterCV>(res);
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") {
-      if (signal?.aborted) {
-        throw new Error("Import cancelled by user.");
-      }
-      throw new Error(
-        "Import timed out after 75s. Check that the FastAPI backend is running, your GEMINI_API_KEY is valid, and retry."
-      );
-    }
-    throw err;
-  } finally {
-    window.clearTimeout(timer);
-    signal?.removeEventListener("abort", onExternalAbort);
-  }
+      signal,
+    },
+    90_000
+  );
+  return handleJson<MasterCV>(res);
 }
 
 export async function uploadSideCVFile(
@@ -170,11 +287,15 @@ export async function uploadSideCVFile(
   form.append("label", label);
   form.append("file", file);
   return handleJson<SideCV>(
-    await fetch("/api/profile/side-cvs/upload", {
-      method: "POST",
-      headers: buildHeaders(session, false),
-      body: form,
-    })
+    await safeFetch(
+      "/api/profile/side-cvs/upload",
+      {
+        method: "POST",
+        headers: buildHeaders(session, false, true),
+        body: form,
+      },
+      90_000
+    )
   );
 }
 
@@ -183,29 +304,40 @@ export async function createSideCVText(
   content: string
 ): Promise<SideCV> {
   return handleJson<SideCV>(
-    await fetch("/api/profile/side-cvs", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label, content, source_type: "text", active: true }),
-    })
+    await safeFetch(
+      "/api/profile/side-cvs",
+      {
+        method: "POST",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify({ label, content, source_type: "text", active: true }),
+      },
+      30_000
+    )
   );
 }
 
-export async function toggleSideCV(
-  id: string,
-  active: boolean
-): Promise<SideCV> {
+export async function toggleSideCV(id: string, active: boolean): Promise<SideCV> {
   return handleJson<SideCV>(
-    await fetch(`/api/profile/side-cvs/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ active }),
-    })
+    await safeFetch(
+      `/api/profile/side-cvs/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify({ active }),
+      },
+      15_000
+    )
   );
 }
 
 export async function deleteSideCV(id: string): Promise<void> {
-  await handleJson(await fetch(`/api/profile/side-cvs/${id}`, { method: "DELETE" }));
+  await handleJson(
+    await safeFetch(
+      `/api/profile/side-cvs/${encodeURIComponent(id)}`,
+      { method: "DELETE", headers: buildHeaders(undefined, false, true) },
+      15_000
+    )
+  );
 }
 
 export async function updateQAMemory(
@@ -213,26 +345,43 @@ export async function updateQAMemory(
   answer: string
 ): Promise<QAMemoryEntry> {
   return handleJson<QAMemoryEntry>(
-    await fetch(`/api/profile/qa-memory/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ answer }),
-    })
+    await safeFetch(
+      `/api/profile/qa-memory/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify({ answer }),
+      },
+      15_000
+    )
   );
 }
 
 export async function deleteQAMemory(id: string): Promise<void> {
   await handleJson(
-    await fetch(`/api/profile/qa-memory/${id}`, { method: "DELETE" })
+    await safeFetch(
+      `/api/profile/qa-memory/${encodeURIComponent(id)}`,
+      { method: "DELETE", headers: buildHeaders(undefined, false, true) },
+      15_000
+    )
   );
 }
 
-export async function fetchApplications(): Promise<ApplicationSummary[]> {
-  return handleJson<ApplicationSummary[]>(await fetch("/api/applications"));
+export async function fetchApplications(
+  signal?: AbortSignal
+): Promise<ApplicationSummary[]> {
+  return handleJson<ApplicationSummary[]>(
+    await safeFetch("/api/applications", { signal }, 15_000)
+  );
 }
 
-export async function fetchApplication(id: string): Promise<ApplicationRecord> {
-  return handleJson<ApplicationRecord>(await fetch(`/api/applications/${id}`));
+export async function fetchApplication(
+  id: string,
+  signal?: AbortSignal
+): Promise<ApplicationRecord> {
+  return handleJson<ApplicationRecord>(
+    await safeFetch(`/api/applications/${encodeURIComponent(id)}`, { signal }, 15_000)
+  );
 }
 
 export async function patchApplication(
@@ -240,17 +389,25 @@ export async function patchApplication(
   payload: { custom_title?: string; pinned?: boolean }
 ): Promise<ApplicationRecord> {
   return handleJson<ApplicationRecord>(
-    await fetch(`/api/applications/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    })
+    await safeFetch(
+      `/api/applications/${encodeURIComponent(id)}`,
+      {
+        method: "PATCH",
+        headers: buildHeaders(undefined, true, true),
+        body: JSON.stringify(payload),
+      },
+      15_000
+    )
   );
 }
 
 export async function deleteApplication(id: string): Promise<void> {
   await handleJson(
-    await fetch(`/api/applications/${id}`, { method: "DELETE" })
+    await safeFetch(
+      `/api/applications/${encodeURIComponent(id)}`,
+      { method: "DELETE", headers: buildHeaders(undefined, false, true) },
+      15_000
+    )
   );
 }
 
@@ -264,12 +421,16 @@ export async function analyzeJob(
   signal?: AbortSignal
 ): Promise<AnalyzeResponse> {
   return handleJson<AnalyzeResponse>(
-    await fetch("/api/analyze", {
-      method: "POST",
-      headers: buildHeaders(session),
-      body: JSON.stringify(payload),
-      signal,
-    })
+    await safeFetch(
+      "/api/analyze",
+      {
+        method: "POST",
+        headers: buildHeaders(session, true, true),
+        body: JSON.stringify(payload),
+        signal,
+      },
+      120_000
+    )
   );
 }
 
@@ -284,36 +445,22 @@ export async function tailorCV(
     save_answers_to_memory: boolean;
     baseline_ats_score: number;
     german_options: GermanCVOptions;
+    layout_options?: LayoutStyleOptions;
   },
   session: SessionGeminiConfig,
   signal?: AbortSignal
 ): Promise<TailorResponse> {
   return handleJson<TailorResponse>(
-    await fetch("/api/tailor", {
-      method: "POST",
-      headers: buildHeaders(session),
-      body: JSON.stringify(payload),
-      signal,
-    })
-  );
-}
-
-export async function runATSCheck(
-  payload: {
-    application_id: string;
-    job_requirements: ParsedJobRequirements;
-    tailored_cv: TailoredCV;
-    baseline_score?: number | null;
-    german_options: GermanCVOptions;
-  },
-  session: SessionGeminiConfig
-): Promise<ATSScoreReport> {
-  return handleJson<ATSScoreReport>(
-    await fetch("/api/ats-check", {
-      method: "POST",
-      headers: buildHeaders(session),
-      body: JSON.stringify(payload),
-    })
+    await safeFetch(
+      "/api/tailor",
+      {
+        method: "POST",
+        headers: buildHeaders(session, true, true),
+        body: JSON.stringify(payload),
+        signal,
+      },
+      180_000
+    )
   );
 }
 
@@ -327,43 +474,49 @@ export async function optimizeATS(
     all_suggestions: ATSSuggestion[];
     baseline_score?: number | null;
     german_options: GermanCVOptions;
+    layout_options?: LayoutStyleOptions;
   },
   session: SessionGeminiConfig,
   signal?: AbortSignal
 ): Promise<ATSOptimizeResponse> {
   return handleJson<ATSOptimizeResponse>(
-    await fetch("/api/ats-optimize", {
-      method: "POST",
-      headers: buildHeaders(session),
-      body: JSON.stringify(payload),
-      signal,
-    })
+    await safeFetch(
+      "/api/ats-optimize",
+      {
+        method: "POST",
+        headers: buildHeaders(session, true, true),
+        body: JSON.stringify(payload),
+        signal,
+      },
+      150_000
+    )
   );
 }
 
-export async function exportCVBlob(payload: {
-  application_id?: string;
-  tailored_cvs: Record<string, TailoredCV>;
-  latex_overrides?: Record<string, string>;
-  german_options: GermanCVOptions;
-  layout_options?: LayoutStyleOptions;
-  format: "pdf" | "tex" | "zip";
-  language?: SingleLanguage;
-}): Promise<Blob> {
-  const res = await fetch("/api/export", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+export async function exportCVBlob(
+  payload: {
+    application_id?: string;
+    tailored_cvs: Partial<Record<SingleLanguage, TailoredCV>>;
+    latex_overrides?: Partial<Record<SingleLanguage, string>>;
+    german_options: GermanCVOptions;
+    layout_options?: LayoutStyleOptions;
+    format: "pdf" | "tex" | "zip";
+    language?: SingleLanguage;
+  },
+  signal?: AbortSignal
+): Promise<Blob> {
+  const res = await safeFetch(
+    "/api/export",
+    {
+      method: "POST",
+      headers: buildHeaders(undefined, true, true),
+      body: JSON.stringify(payload),
+      signal,
+    },
+    120_000
+  );
   if (!res.ok) {
-    let detail = `Export failed (${res.status})`;
-    try {
-      const body = await res.json();
-      if (body?.detail) detail = String(body.detail);
-    } catch {
-      // ignore
-    }
-    throw new Error(detail);
+    throw new Error(await extractResponseError(res, "Export failed"));
   }
   return await res.blob();
 }
@@ -400,12 +553,16 @@ export async function compileLatexBlob(
   },
   signal?: AbortSignal
 ): Promise<CompileLatexResult> {
-  const res = await fetch("/api/export/compile-tex", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-    signal,
-  });
+  const res = await safeFetch(
+    "/api/export/compile-tex",
+    {
+      method: "POST",
+      headers: buildHeaders(undefined, true, true),
+      body: JSON.stringify(payload),
+      signal,
+    },
+    100_000
+  );
   if (!res.ok) {
     let info: LatexCompileErrorInfo = {
       message: `LaTeX compilation failed (${res.status})`,
@@ -415,7 +572,12 @@ export async function compileLatexBlob(
     };
     try {
       const body = await res.json();
-      if (body?.detail && typeof body.detail === "object") {
+      if (
+        body?.detail &&
+        typeof body.detail === "object" &&
+        !Array.isArray(body.detail) &&
+        body.detail.error_type === "latex_compile_error"
+      ) {
         info = {
           message: String(body.detail.message || info.message),
           compiler: String(body.detail.compiler || "unknown"),
@@ -425,9 +587,10 @@ export async function compileLatexBlob(
               : null,
           fullLog: String(body.detail.full_log || ""),
         };
-      } else if (body?.detail) {
-        info.message = String(body.detail);
-        info.fullLog = String(body.detail);
+      } else {
+        const msg = formatFastApiDetail(body?.detail, info.message);
+        info.message = msg;
+        info.fullLog = msg;
       }
     } catch {
       // ignore parse failure

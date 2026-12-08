@@ -55,7 +55,13 @@ export const PipelineProgressCard: React.FC<Props> = ({ task, onCancel }) => {
         )}
       </div>
 
-      <div className="pipeline-bar-track">
+      <div
+        className="pipeline-bar-track"
+        role="progressbar"
+        aria-valuenow={progressPct}
+        aria-valuemin={0}
+        aria-valuemax={100}
+      >
         <div
           className="pipeline-bar-fill"
           style={{ width: `${progressPct}%` }}

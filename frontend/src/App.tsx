@@ -150,6 +150,19 @@ export default function App() {
   } | null>(null);
   const importAbortRef = useRef<AbortController | null>(null);
   const taskAbortRef = useRef<AbortController | null>(null);
+  const loadAppSeqRef = useRef(0);
+  const uploadedUrlRef = useRef<string | null>(null);
+  uploadedUrlRef.current = uploadedSource?.objectUrl ?? null;
+
+  useEffect(() => {
+    return () => {
+      importAbortRef.current?.abort();
+      taskAbortRef.current?.abort();
+      if (uploadedUrlRef.current) {
+        URL.revokeObjectURL(uploadedUrlRef.current);
+      }
+    };
+  }, []);
 
   const refreshLogs = async () => {
     try {
@@ -168,52 +181,74 @@ export default function App() {
     }
   };
 
-  const loadInitial = async () => {
-    try {
-      const [h, profile, apps, initialLogs, tmpls] = await Promise.all([
-        fetchHealth(),
-        fetchProfile(),
-        fetchApplications(),
-        fetchLogs(50),
-        fetchTemplates().catch(() => [] as LatexTemplateSpec[]),
-      ]);
-      setHealth(h);
-      setSession((prev) => ({
-        ...prev,
-        model: h.default_model || prev.model,
-      }));
-      setMasterCV(profile.master_cv);
-      setSideCVs(profile.side_cvs);
-      setQaMemory(profile.qa_memory);
-      setHasPhoto(Boolean(profile.has_photo));
-      if (profile.has_photo) {
-        setPhotoVersion((v) => v + 1);
-        setLayoutOptions((prev) => ({ ...prev, include_photo: true }));
-      }
-      setApplications(apps);
-      setLogs(initialLogs);
-      setTemplates(tmpls);
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Could not connect to FastAPI backend on port 8000."
-      );
-    }
-  };
-
   useEffect(() => {
-    loadInitial();
+    let ignored = false;
+    const controller = new AbortController();
+
+    const bootstrap = async () => {
+      const [hRes, pRes, aRes, lRes, tRes] = await Promise.allSettled([
+        fetchHealth(controller.signal),
+        fetchProfile(controller.signal),
+        fetchApplications(controller.signal),
+        fetchLogs(50, controller.signal),
+        fetchTemplates(controller.signal),
+      ]);
+      if (ignored) return;
+
+      if (hRes.status === "fulfilled") {
+        setHealth(hRes.value);
+        setSession((prev) => ({
+          ...prev,
+          model: hRes.value.default_model || prev.model,
+        }));
+      }
+      if (pRes.status === "fulfilled") {
+        const profile = pRes.value;
+        setMasterCV(profile.master_cv);
+        setSideCVs(profile.side_cvs);
+        setQaMemory(profile.qa_memory);
+        setHasPhoto(Boolean(profile.has_photo));
+        if (profile.has_photo) {
+          setPhotoVersion((v) => v + 1);
+          setLayoutOptions((prev) => ({ ...prev, include_photo: true }));
+        }
+      }
+      if (aRes.status === "fulfilled") {
+        setApplications(aRes.value);
+      }
+      if (lRes.status === "fulfilled") {
+        setLogs(lRes.value);
+      }
+      if (tRes.status === "fulfilled") {
+        setTemplates(tRes.value);
+      }
+
+      if (hRes.status === "rejected" && pRes.status === "rejected") {
+        const reason = hRes.reason;
+        setError(
+          reason instanceof Error
+            ? reason.message
+            : "Could not connect to FastAPI backend on port 8000."
+        );
+      }
+    };
+
+    void bootstrap();
+    return () => {
+      ignored = true;
+      controller.abort();
+    };
   }, []);
 
+  /** Refreshes Side CVs, Q&A memory, photo flag, and history without overwriting unsaved Master CV edits. */
   const refreshProfileAndApps = async () => {
     const [profile, apps] = await Promise.all([
       fetchProfile(),
       fetchApplications(),
     ]);
-    setMasterCV(profile.master_cv);
     setSideCVs(profile.side_cvs);
     setQaMemory(profile.qa_memory);
+    setHasPhoto(Boolean(profile.has_photo));
     setApplications(apps);
   };
 
@@ -240,13 +275,16 @@ export default function App() {
 
   const handleClearMaster = () =>
     wrap(async () => {
+      const prevCV = masterCV;
+      await saveMasterCV(EMPTY_CV);
       setMasterCV(EMPTY_CV);
       if (uploadedSource?.objectUrl) {
         URL.revokeObjectURL(uploadedSource.objectUrl);
       }
       setUploadedSource(null);
-      await saveMasterCV(EMPTY_CV);
-      setNotice("Master CV cleared.");
+      if (prevCV) {
+        setNotice("Master CV cleared.");
+      }
     });
 
   const handleCancelImport = () => {
@@ -254,34 +292,13 @@ export default function App() {
     importAbortRef.current = null;
     setImportProgress(null);
     setBusy(false);
+    setNotice("CV import cancelled.");
   };
 
   const handleImportMaster = async (file: File) => {
     setBusy(true);
     setError(null);
     setNotice(null);
-
-    // Prepare instant local source preview for the split-screen workbench
-    const isPdf =
-      file.type === "application/pdf" ||
-      file.name.toLowerCase().endsWith(".pdf");
-    if (uploadedSource?.objectUrl) {
-      URL.revokeObjectURL(uploadedSource.objectUrl);
-    }
-    if (isPdf) {
-      setUploadedSource({
-        filename: file.name,
-        isPdf: true,
-        objectUrl: URL.createObjectURL(file),
-      });
-    } else {
-      const textContent = await file.text();
-      setUploadedSource({
-        filename: file.name,
-        isPdf: false,
-        textContent,
-      });
-    }
 
     const controller = new AbortController();
     importAbortRef.current = controller;
@@ -306,14 +323,39 @@ export default function App() {
     }, 500);
 
     try {
+      const isPdf =
+        file.type === "application/pdf" ||
+        file.name.toLowerCase().endsWith(".pdf");
+      if (uploadedSource?.objectUrl) {
+        URL.revokeObjectURL(uploadedSource.objectUrl);
+      }
+      if (isPdf) {
+        setUploadedSource({
+          filename: file.name,
+          isPdf: true,
+          objectUrl: URL.createObjectURL(file),
+        });
+      } else {
+        const textContent = await file.text();
+        setUploadedSource({
+          filename: file.name,
+          isPdf: false,
+          textContent,
+        });
+      }
+
       const parsed = await importMasterCVFile(file, session, controller.signal);
       setMasterCV(parsed);
       setNotice(
         `Extracted Master CV from ${file.name} (${parsed.experience.length} roles, ${parsed.education.length} education, ${parsed.projects.length} projects).`
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Import failed");
-      setLogsOpen(true);
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setNotice("CV import cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : "Import failed");
+        setLogsOpen(true);
+      }
     } finally {
       window.clearInterval(timer);
       importAbortRef.current = null;
@@ -532,6 +574,7 @@ export default function App() {
             save_answers_to_memory: saveToMemory,
             baseline_ats_score: analysis.baseline_ats_score,
             german_options: germanOptions,
+            layout_options: layoutOptions,
           },
           session,
           signal
@@ -571,25 +614,29 @@ export default function App() {
             all_suggestions: currentReport.suggestions,
             baseline_score: analysis.baseline_ats_score,
             german_options: germanOptions,
+            layout_options: layoutOptions,
           },
           session,
           signal
         );
 
-        setTailorResult({
-          ...tailorResult,
-          tailored_cvs: {
-            ...tailorResult.tailored_cvs,
-            [lang]: opt.tailored_cv,
-          },
-          latex_sources: {
-            ...tailorResult.latex_sources,
-            [lang]: opt.latex_source,
-          },
-          ats_reports: {
-            ...tailorResult.ats_reports,
-            [lang]: opt.ats_report,
-          },
+        setTailorResult((prev) => {
+          if (!prev) return prev;
+          return {
+            ...prev,
+            tailored_cvs: {
+              ...prev.tailored_cvs,
+              [lang]: opt.tailored_cv,
+            },
+            latex_sources: {
+              ...prev.latex_sources,
+              [lang]: opt.latex_source,
+            },
+            ats_reports: {
+              ...prev.ats_reports,
+              [lang]: opt.ats_report,
+            },
+          };
         });
         setOptimizationRevision((r) => r + 1);
         setNotice(
@@ -601,13 +648,21 @@ export default function App() {
 
   const handleLoadApplication = (appId: string) =>
     wrap(async () => {
+      const seq = ++loadAppSeqRef.current;
       const rec = await fetchApplication(appId);
+      if (seq !== loadAppSeqRef.current) return;
       setJob(rec.job);
       setLanguageMode(rec.language_mode);
+      if (rec.german_options) {
+        setGermanOptions(rec.german_options);
+      }
+      if (rec.layout_options) {
+        setLayoutOptions(rec.layout_options);
+      }
       setAnalysis({
         application_id: rec.application_id,
         job_requirements: rec.job_requirements,
-        baseline_ats_score: rec.baseline_ats_score ?? 50,
+        baseline_ats_score: rec.baseline_ats_score ?? 0,
         strengths: [],
         gaps: [],
         questions: rec.questions,
@@ -658,6 +713,10 @@ export default function App() {
     });
 
   const handleNewApplication = () => {
+    taskAbortRef.current?.abort();
+    taskAbortRef.current = null;
+    setPipelineTask(null);
+    setBusy(false);
     setJob({ description: "", role_title: "", company: "", source_url: "" });
     setAnalysis(null);
     setAnswers([]);
@@ -679,6 +738,7 @@ export default function App() {
         onNewApplication={handleNewApplication}
         onOpenSettings={() => setSettingsOpen(true)}
         health={health}
+        hasSessionApiKey={Boolean(session.apiKey.trim())}
       />
 
       <main className="main-area">
@@ -753,8 +813,16 @@ export default function App() {
           />
         )}
 
-        {error && <div className="alert error">{error}</div>}
-        {notice && <div className="alert info">{notice}</div>}
+        {error && (
+          <div className="alert error" role="alert">
+            {error}
+          </div>
+        )}
+        {notice && (
+          <div className="alert info" role="status" aria-live="polite">
+            {notice}
+          </div>
+        )}
 
         {step === 1 && (
           <MasterProfileStep

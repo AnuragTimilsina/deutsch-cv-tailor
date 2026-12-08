@@ -243,10 +243,11 @@ export interface ATSScoreReport {
 export interface TailorResponse {
   application_id: string;
   language_mode: LanguageMode;
-  tailored_cvs: Record<string, TailoredCV>;
-  latex_sources: Record<string, string>;
-  ats_reports: Record<string, ATSScoreReport>;
+  tailored_cvs: Partial<Record<SingleLanguage, TailoredCV>>;
+  latex_sources: Partial<Record<SingleLanguage, string>>;
+  ats_reports: Partial<Record<SingleLanguage, ATSScoreReport>>;
   saved_memory_count: number;
+  model_used?: string | null;
 }
 
 export interface ATSOptimizeResponse {
@@ -273,13 +274,18 @@ export interface ApplicationRecord {
   application_id: string;
   job: PastedJobInput;
   job_requirements: ParsedJobRequirements;
+  custom_title?: string;
+  pinned?: boolean;
   language_mode: LanguageMode;
   baseline_ats_score?: number | null;
+  selected_side_cv_ids?: string[] | null;
+  german_options?: GermanCVOptions;
+  layout_options?: LayoutStyleOptions;
   questions: QuestionnaireQuestion[];
   answers: QuestionnaireAnswer[];
-  tailored_cvs: Record<string, TailoredCV>;
-  latex_sources: Record<string, string>;
-  ats_reports: Record<string, ATSScoreReport>;
+  tailored_cvs: Partial<Record<SingleLanguage, TailoredCV>>;
+  latex_sources: Partial<Record<SingleLanguage, string>>;
+  ats_reports: Partial<Record<SingleLanguage, ATSScoreReport>>;
   created_at: string;
   updated_at: string;
 }
@@ -289,7 +295,7 @@ export interface HealthStatus {
   gemini_configured: boolean;
   default_model: string;
   latex_compiler: string | null;
-  latex_compiler_path: string | null;
+  latex_compiler_path?: string | null;
   max_side_cvs: number;
 }
 

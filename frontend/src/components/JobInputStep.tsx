@@ -78,6 +78,7 @@ export const JobInputStep: React.FC<Props> = ({
             <button
               key={card.id}
               type="button"
+              aria-pressed={selected}
               className={`mode-card ${selected ? "selected" : ""}`}
               onClick={() => onChangeLanguageMode(card.id)}
             >
@@ -189,6 +190,38 @@ export const JobInputStep: React.FC<Props> = ({
               Bewerbungsfoto Placeholder Box
             </label>
           </div>
+          {germanOptions.include_signature_block && (
+            <div className="grid-2" style={{ marginTop: 10 }}>
+              <label className="field">
+                Signature Place / Ort (optional)
+                <input
+                  type="text"
+                  placeholder="Defaults to your CV location"
+                  value={germanOptions.signature_place}
+                  onChange={(e) =>
+                    onChangeGermanOptions({
+                      ...germanOptions,
+                      signature_place: e.target.value,
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Signature Date / Datum (optional)
+                <input
+                  type="text"
+                  placeholder="DD.MM.YYYY (defaults to today)"
+                  value={germanOptions.signature_date}
+                  onChange={(e) =>
+                    onChangeGermanOptions({
+                      ...germanOptions,
+                      signature_date: e.target.value,
+                    })
+                  }
+                />
+              </label>
+            </div>
+          )}
         </div>
       )}
 

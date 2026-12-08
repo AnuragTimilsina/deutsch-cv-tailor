@@ -22,6 +22,7 @@ interface Props {
   onNewApplication: () => void;
   onOpenSettings: () => void;
   health: HealthStatus | null;
+  hasSessionApiKey?: boolean;
 }
 
 export const HistorySidebar: React.FC<Props> = ({
@@ -34,30 +35,34 @@ export const HistorySidebar: React.FC<Props> = ({
   onNewApplication,
   onOpenSettings,
   health,
+  hasSessionApiKey = false,
 }) => {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
 
   useEffect(() => {
+    if (!openMenuId) return;
     const closeMenu = () => setOpenMenuId(null);
-    if (openMenuId) {
-      window.addEventListener("click", closeMenu);
-      return () => window.removeEventListener("click", closeMenu);
-    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpenMenuId(null);
+    };
+    window.addEventListener("click", closeMenu);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", closeMenu);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [openMenuId]);
 
   const startRename = (app: ApplicationSummary) => {
     setOpenMenuId(null);
     setRenamingId(app.application_id);
-    setRenameDraft(app.role_title || "");
+    setRenameDraft(app.custom_title || app.role_title || "");
   };
 
   const commitRename = (id: string) => {
-    const trimmed = renameDraft.trim();
-    if (trimmed) {
-      onRenameApplication(id, trimmed);
-    }
+    onRenameApplication(id, renameDraft.trim());
     setRenamingId(null);
   };
 
@@ -203,6 +208,8 @@ export const HistorySidebar: React.FC<Props> = ({
                   type="button"
                   className="history-menu-btn"
                   aria-label="Application actions"
+                  aria-haspopup="menu"
+                  aria-expanded={isMenuOpen}
                   onClick={(e) => {
                     e.stopPropagation();
                     setOpenMenuId(isMenuOpen ? null : app.application_id);
@@ -214,10 +221,12 @@ export const HistorySidebar: React.FC<Props> = ({
                 {isMenuOpen && (
                   <div
                     className="history-popover"
+                    role="menu"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <button
                       type="button"
+                      role="menuitem"
                       className="history-popover-item"
                       onClick={() => {
                         setOpenMenuId(null);
@@ -229,6 +238,7 @@ export const HistorySidebar: React.FC<Props> = ({
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       className="history-popover-item"
                       onClick={() => startRename(app)}
                     >
@@ -237,6 +247,7 @@ export const HistorySidebar: React.FC<Props> = ({
                     </button>
                     <button
                       type="button"
+                      role="menuitem"
                       className="history-popover-item danger"
                       onClick={() => {
                         setOpenMenuId(null);
@@ -268,12 +279,16 @@ export const HistorySidebar: React.FC<Props> = ({
         </div>
         <div className="status-pill">
           <span
-            className={`status-dot ${health?.gemini_configured ? "ok" : "warn"}`}
+            className={`status-dot ${
+              health?.gemini_configured || hasSessionApiKey ? "ok" : "warn"
+            }`}
           />
           <span>
             Gemini:{" "}
             <strong style={{ color: "#fff" }}>
-              {health?.gemini_configured ? "Connected" : "Set API Key"}
+              {health?.gemini_configured || hasSessionApiKey
+                ? "Connected"
+                : "Set API Key"}
             </strong>
           </span>
         </div>

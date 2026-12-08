@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Check,
@@ -77,7 +77,13 @@ export const PreviewExportStep: React.FC<Props> = ({
   onBack,
   onOptimize,
 }) => {
-  const availableLangs = Object.keys(result.tailored_cvs) as SingleLanguage[];
+  const availableLangs = useMemo(
+    () =>
+      (Object.keys(result.tailored_cvs) as SingleLanguage[]).filter(
+        (l): l is SingleLanguage => l === "de" || l === "en"
+      ),
+    [result.tailored_cvs]
+  );
   const [activeLang, setActiveLang] = useState<SingleLanguage>(
     availableLangs[0] || "de"
   );
@@ -90,6 +96,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     useState<LatexCompileErrorInfo | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [downloading, setDownloading] = useState(false);
   const [renderingLayout, setRenderingLayout] = useState(false);
   const [editorResetNonce, setEditorResetNonce] = useState(0);
   const [compilePhase, setCompilePhase] = useState<
@@ -106,8 +113,20 @@ export const PreviewExportStep: React.FC<Props> = ({
   const previewCardRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<LatexCodeEditorHandle | null>(null);
   const compileAbortRef = useRef<AbortController | null>(null);
+  const pdfUrlRef = useRef<string | null>(null);
   const renderedSigByLangRef = useRef<Record<string, string>>({});
   const prevPhotoVersionRef = useRef<number>(photoVersion);
+  const editedLatexRef = useRef<Record<string, string>>(editedLatex);
+  editedLatexRef.current = editedLatex;
+
+  const replacePdfUrl = useCallback((nextUrl: string | null) => {
+    const prev = pdfUrlRef.current;
+    if (prev && prev !== nextUrl) {
+      URL.revokeObjectURL(prev);
+    }
+    pdfUrlRef.current = nextUrl;
+    setPdfUrl(nextUrl);
+  }, []);
 
   useEffect(() => {
     if (!availableLangs.includes(activeLang) && availableLangs.length > 0) {
@@ -117,13 +136,11 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   useEffect(() => {
     return () => {
-      if (pdfUrl) URL.revokeObjectURL(pdfUrl);
-    };
-  }, [pdfUrl]);
-
-  useEffect(() => {
-    return () => {
       compileAbortRef.current?.abort();
+      if (pdfUrlRef.current) {
+        URL.revokeObjectURL(pdfUrlRef.current);
+        pdfUrlRef.current = null;
+      }
     };
   }, []);
 
@@ -142,6 +159,15 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   // Sync fresh LaTeX sources after ATS optimization or new tailoring run, and default to Full PDF Preview
   useEffect(() => {
+    const hasUnsavedManualEdits = Object.keys(editedLatexRef.current).length > 0;
+    if (optimizationRevision > 0 && hasUnsavedManualEdits) {
+      const keepReplace = window.confirm(
+        "ATS optimization produced an updated CV. Replace your manual LaTeX edits with the optimized CV?"
+      );
+      if (!keepReplace) {
+        return;
+      }
+    }
     setEditedLatex({});
     setPdfDirty(false);
     setCompileError(null);
@@ -149,22 +175,18 @@ export const PreviewExportStep: React.FC<Props> = ({
     setViewMode("pdf");
     setIsEditingLatex(false);
     setEditorResetNonce((n) => n + 1);
-    // Freshly tailored or optimized sources from backend start with default ats_classic without real photo
     renderedSigByLangRef.current = {
       de: DEFAULT_RENDER_SIG,
       en: DEFAULT_RENDER_SIG,
     };
-    setPdfUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
+    replacePdfUrl(null);
     if (optimizationRevision > 0) {
       previewCardRef.current?.scrollIntoView({
         behavior: "smooth",
         block: "start",
       });
     }
-  }, [optimizationRevision, result.application_id]);
+  }, [optimizationRevision, replacePdfUrl, result.application_id]);
 
   const currentCV = result.tailored_cvs[activeLang];
   const baseTex = result.latex_sources[activeLang] || "";
@@ -209,10 +231,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           controller.signal
         );
         setCompilePhase("finishing");
-        setPdfUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return URL.createObjectURL(res.blob);
-        });
+        replacePdfUrl(URL.createObjectURL(res.blob));
         setLastCompileMeta({
           cached: res.cached,
           durationMs: res.durationMs,
@@ -224,10 +243,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           return;
         }
         // Stop displaying stale PDF and show full LaTeX error log inside the PDF preview pane
-        setPdfUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return null;
-        });
+        replacePdfUrl(null);
         setLastCompileMeta(null);
         if (err instanceof LatexCompileError) {
           setCompileError(err.info);
@@ -302,6 +318,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     if (renderedSigByLangRef.current[activeLang] === desiredSig) return;
 
     let cancelled = false;
+    const renderController = new AbortController();
     const run = async () => {
       setRenderingLayout(true);
       setCompilePhase("rendering");
@@ -309,19 +326,24 @@ export const PreviewExportStep: React.FC<Props> = ({
       setExportError(null);
       setCompileError(null);
       try {
-        const rendered = await renderTemplatePreview({
-          application_id: result.application_id,
-          tailored_cv: currentCV,
-          german_options: germanOptions,
-          layout_options: layoutOptions,
-        });
+        const rendered = await renderTemplatePreview(
+          {
+            application_id: result.application_id,
+            tailored_cv: currentCV,
+            german_options: germanOptions,
+            layout_options: layoutOptions,
+          },
+          renderController.signal
+        );
         if (cancelled) return;
         renderedSigByLangRef.current[activeLang] = desiredSig;
         onLatexSourceUpdated(activeLang, rendered.latex_source);
         setEditorResetNonce((n) => n + 1);
         await compileManual(rendered.latex_source, activeLang, layoutOptions);
       } catch (err) {
-        if (cancelled) return;
+        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
+          return;
+        }
         setExportError(
           err instanceof Error
             ? err.message
@@ -330,15 +352,14 @@ export const PreviewExportStep: React.FC<Props> = ({
         setCompilePhase(null);
         setCompileStartedAt(null);
       } finally {
-        if (!cancelled) {
-          setRenderingLayout(false);
-        }
+        setRenderingLayout(false);
       }
     };
 
     void run();
     return () => {
       cancelled = true;
+      renderController.abort();
     };
   }, [
     activeLang,
@@ -408,10 +429,10 @@ export const PreviewExportStep: React.FC<Props> = ({
   };
 
   const handleDownload = async (format: "pdf" | "tex" | "zip") => {
-    setExporting(true);
+    setDownloading(true);
     setExportError(null);
     try {
-      const overrides: Record<string, string> = {};
+      const overrides: Partial<Record<SingleLanguage, string>> = {};
       for (const lang of availableLangs) {
         if (editedLatex[lang] !== undefined) {
           overrides[lang] = editedLatex[lang];
@@ -434,7 +455,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Export failed");
     } finally {
-      setExporting(false);
+      setDownloading(false);
     }
   };
 
@@ -511,7 +532,14 @@ export const PreviewExportStep: React.FC<Props> = ({
               : `Compiling ${activeTemplateName} (${activeLang.toUpperCase()})`}
           </div>
 
-          <div className="pipeline-bar-track" style={{ margin: "10px 0 12px" }}>
+          <div
+            className="pipeline-bar-track"
+            role="progressbar"
+            aria-valuenow={pct}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            style={{ margin: "10px 0 12px" }}
+          >
             <div className="pipeline-bar-fill" style={{ width: `${pct}%` }} />
           </div>
 
@@ -647,15 +675,15 @@ export const PreviewExportStep: React.FC<Props> = ({
           <div className="row">
             <button
               className="btn primary"
-              disabled={exporting || renderingLayout}
+              disabled={downloading || exporting || renderingLayout}
               onClick={() => handleDownload("pdf")}
             >
               <Download size={15} />
-              Download {activeLang.toUpperCase()} PDF
+              {downloading ? "Exporting..." : `Download ${activeLang.toUpperCase()} PDF`}
             </button>
             <button
               className="btn"
-              disabled={exporting || renderingLayout}
+              disabled={downloading || exporting || renderingLayout}
               onClick={() => handleDownload("tex")}
             >
               Download .tex
@@ -664,7 +692,7 @@ export const PreviewExportStep: React.FC<Props> = ({
               (layoutOptions.include_photo && hasPhoto)) && (
               <button
                 className="btn"
-                disabled={exporting || renderingLayout}
+                disabled={downloading || exporting || renderingLayout}
                 title="Includes .tex, compiled .pdf, and profile_photo.jpg for 1-click Overleaf upload"
                 onClick={() => handleDownload("zip")}
               >
@@ -683,14 +711,17 @@ export const PreviewExportStep: React.FC<Props> = ({
             <button
               key={lang}
               className={`step-pill ${activeLang === lang ? "active" : ""}`}
+              aria-pressed={activeLang === lang}
               onClick={() => {
+                compileAbortRef.current?.abort();
+                setExporting(false);
+                setCompilePhase(null);
+                setCompileStartedAt(null);
+                setLastCompileMeta(null);
                 setActiveLang(lang);
                 setPdfDirty(true);
                 setCompileError(null);
-                setPdfUrl((prev) => {
-                  if (prev) URL.revokeObjectURL(prev);
-                  return null;
-                });
+                replacePdfUrl(null);
               }}
             >
               {lang === "de" ? "Deutsch (Lebenslauf)" : "English (CV)"}

@@ -277,8 +277,8 @@ export const SideCVManager: React.FC<Props> = ({
                 {busy ? "Uploading Side CV..." : "Choose Side CV File"}
                 <input
                   type="file"
+                  className="sr-only"
                   accept=".pdf,.tex,.txt,.md,application/pdf"
-                  style={{ display: "none" }}
                   disabled={busy}
                   onChange={(e) => {
                     const file = e.target.files?.[0];

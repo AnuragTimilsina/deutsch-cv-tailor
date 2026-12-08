@@ -1,6 +1,71 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { MasterCV } from "../types";
+
+/** Non-lossy multi-line editor: preserves trailing newlines/spaces while typing, commits cleanly on blur. */
+const LinesTextarea: React.FC<{
+  rows?: number;
+  value: string[];
+  onCommit: (lines: string[]) => void;
+}> = ({ rows = 4, value, onCommit }) => {
+  const joined = value.join("\n");
+  const [draft, setDraft] = useState(joined);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(joined);
+  }, [joined, focused]);
+
+  return (
+    <textarea
+      rows={rows}
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        onCommit(
+          draft
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        );
+      }}
+    />
+  );
+};
+
+/** Non-lossy comma-separated input: preserves trailing commas while typing, commits cleanly on blur. */
+const CsvInput: React.FC<{
+  value: string[];
+  onCommit: (items: string[]) => void;
+}> = ({ value, onCommit }) => {
+  const joined = value.join(", ");
+  const [draft, setDraft] = useState(joined);
+  const [focused, setFocused] = useState(false);
+
+  useEffect(() => {
+    if (!focused) setDraft(joined);
+  }, [joined, focused]);
+
+  return (
+    <input
+      type="text"
+      value={draft}
+      onFocus={() => setFocused(true)}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        setFocused(false);
+        onCommit(
+          draft
+            .split(",")
+            .map((s) => s.trim())
+            .filter(Boolean)
+        );
+      }}
+    />
+  );
+};
 
 interface Props {
   masterCV: MasterCV;
@@ -186,7 +251,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 />
               </label>
               <label className="field">
-                GitHub / LinkedIn
+                GitHub
                 <input
                   type="text"
                   value={masterCV.contact.github}
@@ -194,6 +259,81 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     onChange({
                       ...masterCV,
                       contact: { ...masterCV.contact, github: e.target.value },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                LinkedIn
+                <input
+                  type="text"
+                  value={masterCV.contact.linkedin}
+                  onChange={(e) =>
+                    onChange({
+                      ...masterCV,
+                      contact: { ...masterCV.contact, linkedin: e.target.value },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Website / Portfolio
+                <input
+                  type="text"
+                  value={masterCV.contact.website}
+                  onChange={(e) =>
+                    onChange({
+                      ...masterCV,
+                      contact: { ...masterCV.contact, website: e.target.value },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Date of Birth (DE optional)
+                <input
+                  type="text"
+                  placeholder="DD.MM.YYYY"
+                  value={masterCV.contact.date_of_birth}
+                  onChange={(e) =>
+                    onChange({
+                      ...masterCV,
+                      contact: {
+                        ...masterCV.contact,
+                        date_of_birth: e.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Nationality (DE optional)
+                <input
+                  type="text"
+                  value={masterCV.contact.nationality}
+                  onChange={(e) =>
+                    onChange({
+                      ...masterCV,
+                      contact: {
+                        ...masterCV.contact,
+                        nationality: e.target.value,
+                      },
+                    })
+                  }
+                />
+              </label>
+              <label className="field">
+                Work Permit / Visa (DE optional)
+                <input
+                  type="text"
+                  value={masterCV.contact.work_permit}
+                  onChange={(e) =>
+                    onChange({
+                      ...masterCV,
+                      contact: {
+                        ...masterCV.contact,
+                        work_permit: e.target.value,
+                      },
                     })
                   }
                 />
@@ -300,6 +440,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     className="btn"
                     style={{ padding: "4px 7px" }}
                     title="Edit experience"
+                    aria-label={`Edit ${exp.role || "experience"}`}
                     onClick={() => setEditingKey(isEd ? null : `exp-${idx}`)}
                   >
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
@@ -308,14 +449,16 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
                     title="Remove experience"
-                    onClick={() =>
+                    aria-label={`Remove ${exp.role || "experience"}`}
+                    onClick={() => {
+                      setEditingKey(null);
                       onChange({
                         ...masterCV,
                         experience: masterCV.experience.filter(
                           (_, i) => i !== idx
                         ),
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -386,17 +529,10 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   </div>
                   <label className="field">
                     Bullets (one per line)
-                    <textarea
+                    <LinesTextarea
                       rows={4}
-                      value={exp.bullets.join("\n")}
-                      onChange={(e) =>
-                        updateExperience(idx, {
-                          bullets: e.target.value
-                            .split("\n")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                      value={exp.bullets}
+                      onCommit={(bullets) => updateExperience(idx, { bullets })}
                     />
                   </label>
                 </div>
@@ -474,6 +610,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   <button
                     className="btn"
                     style={{ padding: "4px 7px" }}
+                    aria-label={`Edit ${edu.degree || "education"}`}
                     onClick={() => setEditingKey(isEd ? null : `edu-${idx}`)}
                   >
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
@@ -481,14 +618,16 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   <button
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
-                    onClick={() =>
+                    aria-label={`Remove ${edu.degree || "education"}`}
+                    onClick={() => {
+                      setEditingKey(null);
                       onChange({
                         ...masterCV,
                         education: masterCV.education.filter(
                           (_, i) => i !== idx
                         ),
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -629,6 +768,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   <button
                     className="btn"
                     style={{ padding: "4px 7px" }}
+                    aria-label={`Edit ${proj.name || "project"}`}
                     onClick={() => setEditingKey(isEd ? null : `proj-${idx}`)}
                   >
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
@@ -636,12 +776,14 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   <button
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
-                    onClick={() =>
+                    aria-label={`Remove ${proj.name || "project"}`}
+                    onClick={() => {
+                      setEditingKey(null);
                       onChange({
                         ...masterCV,
                         projects: masterCV.projects.filter((_, i) => i !== idx),
-                      })
-                    }
+                      });
+                    }}
                   >
                     <Trash2 size={13} />
                   </button>
@@ -681,32 +823,19 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   </div>
                   <label className="field">
                     Tech Stack (comma-separated)
-                    <input
-                      type="text"
-                      value={proj.tech_stack.join(", ")}
-                      onChange={(e) =>
-                        updateProject(idx, {
-                          tech_stack: e.target.value
-                            .split(",")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
+                    <CsvInput
+                      value={proj.tech_stack}
+                      onCommit={(tech_stack) =>
+                        updateProject(idx, { tech_stack })
                       }
                     />
                   </label>
                   <label className="field">
                     Bullets (one per line)
-                    <textarea
+                    <LinesTextarea
                       rows={3}
-                      value={proj.bullets.join("\n")}
-                      onChange={(e) =>
-                        updateProject(idx, {
-                          bullets: e.target.value
-                            .split("\n")
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
+                      value={proj.bullets}
+                      onCommit={(bullets) => updateProject(idx, { bullets })}
                     />
                   </label>
                 </div>
@@ -921,6 +1050,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     <button
                       className="btn"
                       style={{ padding: "4px 7px" }}
+                      aria-label={`Edit ${sg.category || "skill group"}`}
                       onClick={() =>
                         setEditingKey(isEd ? null : `skill-${idx}`)
                       }
@@ -930,12 +1060,14 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     <button
                       className="btn danger"
                       style={{ padding: "4px 7px" }}
-                      onClick={() =>
+                      aria-label={`Remove ${sg.category || "skill group"}`}
+                      onClick={() => {
+                        setEditingKey(null);
                         onChange({
                           ...masterCV,
                           skills: masterCV.skills.filter((_, i) => i !== idx),
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -962,17 +1094,9 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </label>
                     <label className="field">
                       Skills (comma-separated)
-                      <input
-                        type="text"
-                        value={sg.items.join(", ")}
-                        onChange={(e) =>
-                          updateSkillGroup(idx, {
-                            items: e.target.value
-                              .split(",")
-                              .map((s) => s.trim())
-                              .filter(Boolean),
-                          })
-                        }
+                      <CsvInput
+                        value={sg.items}
+                        onCommit={(items) => updateSkillGroup(idx, { items })}
                       />
                     </label>
                   </div>

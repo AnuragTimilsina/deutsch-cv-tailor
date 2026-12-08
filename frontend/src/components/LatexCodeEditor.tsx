@@ -139,6 +139,8 @@ function lintLatexDocument(
 export const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, Props>(
   ({ value, readOnly = false, compilerError = null, onChange }, ref) => {
     const cmRef = useRef<ReactCodeMirrorRef>(null);
+    const compilerErrorRef = useRef<LatexCompileErrorInfo | null>(compilerError);
+    compilerErrorRef.current = compilerError;
 
     useImperativeHandle(ref, () => ({
       jumpToLine(lineNumber: number) {
@@ -165,12 +167,12 @@ export const LatexCodeEditor = forwardRef<LatexCodeEditorHandle, Props>(
               const l = view.state.doc.line(lineNum);
               return { from: l.from, to: l.to };
             },
-            compilerError
+            compilerErrorRef.current
           ),
         { delay: 250 }
       );
       return [latexLang, latexLinter, lintGutter(), EditorView.lineWrapping];
-    }, [compilerError]);
+    }, []);
 
     return (
       <CodeMirror

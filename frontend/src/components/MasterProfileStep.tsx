@@ -118,8 +118,31 @@ export const MasterProfileStep: React.FC<Props> = ({
 
   const handleApplyJson = () => {
     try {
-      const parsed = JSON.parse(jsonDraft) as MasterCV;
-      onUpdateMasterCV(parsed);
+      const parsed: unknown = JSON.parse(jsonDraft);
+      if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        Array.isArray(parsed) ||
+        typeof (parsed as { contact?: unknown }).contact !== "object" ||
+        (parsed as { contact?: unknown }).contact === null
+      ) {
+        setJsonError("JSON must be a MasterCV object containing a 'contact' object.");
+        return;
+      }
+      const p = parsed as Partial<MasterCV>;
+      onUpdateMasterCV({
+        ...masterCV,
+        ...p,
+        contact: { ...masterCV.contact, ...(p.contact || {}) },
+        experience: Array.isArray(p.experience) ? p.experience : masterCV.experience,
+        education: Array.isArray(p.education) ? p.education : masterCV.education,
+        projects: Array.isArray(p.projects) ? p.projects : masterCV.projects,
+        publications: Array.isArray(p.publications) ? p.publications : masterCV.publications,
+        skills: Array.isArray(p.skills) ? p.skills : masterCV.skills,
+        languages: Array.isArray(p.languages) ? p.languages : masterCV.languages,
+        certifications: Array.isArray(p.certifications) ? p.certifications : masterCV.certifications,
+        hobbies: Array.isArray(p.hobbies) ? p.hobbies : masterCV.hobbies,
+      });
       setJsonError(null);
       setViewTab("cards");
     } catch (err) {
@@ -208,12 +231,57 @@ export const MasterProfileStep: React.FC<Props> = ({
           />
         </label>
         <label className="field">
-          GitHub / LinkedIn
+          GitHub
           <input
             type="text"
             value={masterCV.contact.github}
             onChange={(e) => updateContact("github", e.target.value)}
             placeholder="github.com/username"
+          />
+        </label>
+        <label className="field">
+          LinkedIn
+          <input
+            type="text"
+            value={masterCV.contact.linkedin}
+            onChange={(e) => updateContact("linkedin", e.target.value)}
+            placeholder="linkedin.com/in/username"
+          />
+        </label>
+        <label className="field">
+          Website / Portfolio
+          <input
+            type="text"
+            value={masterCV.contact.website}
+            onChange={(e) => updateContact("website", e.target.value)}
+            placeholder="https://example.dev"
+          />
+        </label>
+        <label className="field">
+          Date of Birth (DE optional)
+          <input
+            type="text"
+            value={masterCV.contact.date_of_birth}
+            onChange={(e) => updateContact("date_of_birth", e.target.value)}
+            placeholder="DD.MM.YYYY"
+          />
+        </label>
+        <label className="field">
+          Nationality (DE optional)
+          <input
+            type="text"
+            value={masterCV.contact.nationality}
+            onChange={(e) => updateContact("nationality", e.target.value)}
+            placeholder="e.g. German / Nepali"
+          />
+        </label>
+        <label className="field">
+          Work Permit (DE optional)
+          <input
+            type="text"
+            value={masterCV.contact.work_permit}
+            onChange={(e) => updateContact("work_permit", e.target.value)}
+            placeholder="e.g. EU Blue Card / Student Permit"
           />
         </label>
       </div>
@@ -286,6 +354,7 @@ export const MasterProfileStep: React.FC<Props> = ({
                 className="btn danger"
                 disabled={busy}
                 title="Remove saved CV photo"
+                aria-label="Remove saved CV photo"
                 style={{ padding: "8px 9px" }}
                 onClick={onDeletePhoto}
               >
@@ -358,7 +427,13 @@ export const MasterProfileStep: React.FC<Props> = ({
               </button>
             </div>
 
-            <div className="pipeline-bar-track">
+            <div
+              className="pipeline-bar-track"
+              role="progressbar"
+              aria-valuenow={progressPct}
+              aria-valuemin={0}
+              aria-valuemax={100}
+            >
               <div
                 className="pipeline-bar-fill"
                 style={{ width: `${progressPct}%` }}
@@ -415,8 +490,8 @@ export const MasterProfileStep: React.FC<Props> = ({
               Choose PDF or .tex File
               <input
                 type="file"
+                className="sr-only"
                 accept=".pdf,.tex,.txt,.md,application/pdf"
-                style={{ display: "none" }}
                 disabled={busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
