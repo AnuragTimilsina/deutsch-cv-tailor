@@ -1042,3 +1042,57 @@ textarea {
   line-height: 1.55;
   resize: none;
 }
+
+/* Overleaf CV Template Selector Grid (Step 4 Layout Toolbar) */
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 1180px) {
+  .template-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .template-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.template-card {
+  width: 100%;
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  padding: 11px 12px;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  color: var(--text);
+  font: inherit;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease,
+    transform 0.16s ease;
+}
+
+.template-card:hover:not(:disabled) {
+  border-color: #a5b4fc;
+  background: #fafbff;
+  transform: translateY(-1px);
+}
+
+.template-card.selected {
+  border-color: var(--primary);
+  background: linear-gradient(180deg, #eef2ff 0%, #ffffff 100%);
+  box-shadow: 0 4px 16px -4px rgba(79, 70, 229, 0.24);
+}
+
+.template-card:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+  transform: none;
+}

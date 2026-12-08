@@ -5,6 +5,7 @@ import {
   clearLogs,
   createSideCVText,
   deleteApplication,
+  deleteProfilePhoto,
   deleteQAMemory,
   deleteSideCV,
   fetchApplication,
@@ -12,6 +13,7 @@ import {
   fetchHealth,
   fetchLogs,
   fetchProfile,
+  fetchTemplates,
   importMasterCVFile,
   optimizeATS,
   patchApplication,
@@ -19,6 +21,7 @@ import {
   tailorCV,
   toggleSideCV,
   updateQAMemory,
+  uploadProfilePhoto,
   uploadSideCVFile,
 } from "./api/client";
 import { ActivityLogPanel } from "./components/ActivityLogPanel";
@@ -28,6 +31,7 @@ import {
   MasterProfileStep,
   type ImportProgressState,
 } from "./components/MasterProfileStep";
+import { PhotoCropModal } from "./components/PhotoCropModal";
 import {
   PipelineProgressCard,
   type PipelineTaskState,
@@ -42,6 +46,8 @@ import type {
   GermanCVOptions,
   HealthStatus,
   LanguageMode,
+  LatexTemplateSpec,
+  LayoutStyleOptions,
   MasterCV,
   PastedJobInput,
   QAMemoryEntry,
@@ -99,6 +105,16 @@ export default function App() {
   const [sideCVs, setSideCVs] = useState<SideCV[]>([]);
   const [qaMemory, setQaMemory] = useState<QAMemoryEntry[]>([]);
   const [applications, setApplications] = useState<ApplicationSummary[]>([]);
+  const [templates, setTemplates] = useState<LatexTemplateSpec[]>([]);
+  const [hasPhoto, setHasPhoto] = useState(false);
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  const [layoutOptions, setLayoutOptions] = useState<LayoutStyleOptions>({
+    template_id: "ats_classic",
+    accent_color: "#183A63",
+    include_photo: false,
+    photo_shape: "rounded",
+  });
 
   const [job, setJob] = useState<PastedJobInput>({
     description: "",
@@ -154,11 +170,12 @@ export default function App() {
 
   const loadInitial = async () => {
     try {
-      const [h, profile, apps, initialLogs] = await Promise.all([
+      const [h, profile, apps, initialLogs, tmpls] = await Promise.all([
         fetchHealth(),
         fetchProfile(),
         fetchApplications(),
         fetchLogs(50),
+        fetchTemplates().catch(() => [] as LatexTemplateSpec[]),
       ]);
       setHealth(h);
       setSession((prev) => ({
@@ -168,8 +185,14 @@ export default function App() {
       setMasterCV(profile.master_cv);
       setSideCVs(profile.side_cvs);
       setQaMemory(profile.qa_memory);
+      setHasPhoto(Boolean(profile.has_photo));
+      if (profile.has_photo) {
+        setPhotoVersion((v) => v + 1);
+        setLayoutOptions((prev) => ({ ...prev, include_photo: true }));
+      }
       setApplications(apps);
       setLogs(initialLogs);
+      setTemplates(tmpls);
     } catch (err) {
       setError(
         err instanceof Error
@@ -338,6 +361,55 @@ export default function App() {
       await deleteQAMemory(id);
       await refreshProfileAndApps();
     });
+
+  const handleSavePhoto = async (
+    blob: Blob,
+    filename: string,
+    aspect: "portrait" | "square"
+  ) => {
+    setError(null);
+    setNotice(null);
+    await uploadProfilePhoto(blob, filename, aspect);
+    setHasPhoto(true);
+    setPhotoVersion((v) => v + 1);
+    const activeSpec = templates.find((t) => t.id === layoutOptions.template_id);
+    if (!activeSpec || activeSpec.supports_photo) {
+      setLayoutOptions((prev) => ({
+        ...prev,
+        include_photo: true,
+        photo_shape: aspect === "square" ? "circle" : prev.photo_shape,
+      }));
+    }
+    setNotice(
+      "Saved CV photo locally in data/profile_photo.jpg. Photo-capable layouts will include it automatically."
+    );
+    void refreshLogs();
+  };
+
+  const handleDeletePhoto = () =>
+    wrap(async () => {
+      await deleteProfilePhoto();
+      setHasPhoto(false);
+      setPhotoVersion((v) => v + 1);
+      setLayoutOptions((prev) => ({ ...prev, include_photo: false }));
+      setNotice("Removed saved CV photo.");
+    });
+
+  const handleLatexSourceUpdated = React.useCallback(
+    (lang: SingleLanguage, latexSource: string) => {
+      setTailorResult((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          latex_sources: {
+            ...prev.latex_sources,
+            [lang]: latexSource,
+          },
+        };
+      });
+    },
+    []
+  );
 
   const handleCancelPipeline = () => {
     taskAbortRef.current?.abort();
@@ -704,6 +776,10 @@ export default function App() {
             onDeleteSideCV={handleDeleteSideCV}
             onUpdateQAMemory={handleUpdateQA}
             onDeleteQAMemory={handleDeleteQA}
+            hasPhoto={hasPhoto}
+            photoVersion={photoVersion}
+            onOpenPhotoUpload={() => setPhotoModalOpen(true)}
+            onDeletePhoto={handleDeletePhoto}
             onNext={() => setStep(2)}
           />
         )}
@@ -746,13 +822,34 @@ export default function App() {
           <PreviewExportStep
             result={tailorResult}
             germanOptions={germanOptions}
+            templates={templates}
+            layoutOptions={layoutOptions}
+            hasPhoto={hasPhoto}
+            photoVersion={photoVersion}
             busy={busy}
             optimizationRevision={optimizationRevision}
+            onChangeLayout={setLayoutOptions}
+            onOpenPhotoUpload={() => setPhotoModalOpen(true)}
+            onDeletePhoto={handleDeletePhoto}
+            onLatexSourceUpdated={handleLatexSourceUpdated}
             onBack={() => setStep(3)}
             onOptimize={handleOptimizeATS}
           />
         )}
       </main>
+
+      <PhotoCropModal
+        open={photoModalOpen}
+        defaultAspect={
+          layoutOptions.template_id === "sidebar_modern" ||
+          layoutOptions.photo_shape === "circle"
+            ? "square"
+            : "portrait"
+        }
+        busy={busy}
+        onClose={() => setPhotoModalOpen(false)}
+        onSaveCropped={handleSavePhoto}
+      />
 
       <SettingsModal
         open={settingsOpen}

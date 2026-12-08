@@ -9,12 +9,15 @@ import type {
   GermanCVOptions,
   HealthStatus,
   LanguageMode,
+  LatexTemplateSpec,
+  LayoutStyleOptions,
   MasterCV,
   ParsedJobRequirements,
   PastedJobInput,
   ProfileBundle,
   QAMemoryEntry,
   QuestionnaireAnswer,
+  RenderPreviewResponse,
   SessionGeminiConfig,
   SideCV,
   SingleLanguage,
@@ -55,6 +58,47 @@ async function handleJson<T>(res: Response): Promise<T> {
 
 export async function fetchHealth(): Promise<HealthStatus> {
   return handleJson<HealthStatus>(await fetch("/api/health"));
+}
+
+export async function fetchTemplates(): Promise<LatexTemplateSpec[]> {
+  return handleJson<LatexTemplateSpec[]>(await fetch("/api/templates"));
+}
+
+export async function uploadProfilePhoto(
+  file: Blob,
+  filename: string,
+  aspect: "portrait" | "square"
+): Promise<{ has_photo: boolean; size_bytes: number; aspect: string }> {
+  const form = new FormData();
+  form.append("file", file, filename);
+  form.append("aspect", aspect);
+  return handleJson(
+    await fetch("/api/profile/photo", {
+      method: "POST",
+      body: form,
+    })
+  );
+}
+
+export async function deleteProfilePhoto(): Promise<{ has_photo: boolean }> {
+  return handleJson(
+    await fetch("/api/profile/photo", { method: "DELETE" })
+  );
+}
+
+export async function renderTemplatePreview(payload: {
+  application_id?: string;
+  tailored_cv: TailoredCV;
+  german_options: GermanCVOptions;
+  layout_options: LayoutStyleOptions;
+}): Promise<RenderPreviewResponse> {
+  return handleJson<RenderPreviewResponse>(
+    await fetch("/api/render", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    })
+  );
 }
 
 export async function fetchLogs(limit = 50): Promise<ActivityLogEntry[]> {
@@ -302,6 +346,7 @@ export async function exportCVBlob(payload: {
   tailored_cvs: Record<string, TailoredCV>;
   latex_overrides?: Record<string, string>;
   german_options: GermanCVOptions;
+  layout_options?: LayoutStyleOptions;
   format: "pdf" | "tex" | "zip";
   language?: SingleLanguage;
 }): Promise<Blob> {

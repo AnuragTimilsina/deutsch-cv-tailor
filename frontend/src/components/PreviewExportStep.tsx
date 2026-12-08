@@ -15,11 +15,14 @@ import {
   compileLatexBlob,
   exportCVBlob,
   LatexCompileError,
+  renderTemplatePreview,
   type LatexCompileErrorInfo,
 } from "../api/client";
 import type {
   ATSScoreReport,
   GermanCVOptions,
+  LatexTemplateSpec,
+  LayoutStyleOptions,
   SingleLanguage,
   TailorResponse,
 } from "../types";
@@ -28,21 +31,47 @@ import {
   LatexCodeEditor,
   type LatexCodeEditorHandle,
 } from "./LatexCodeEditor";
+import { LayoutToolbar } from "./LayoutToolbar";
 
 interface Props {
   result: TailorResponse;
   germanOptions: GermanCVOptions;
+  templates: LatexTemplateSpec[];
+  layoutOptions: LayoutStyleOptions;
+  hasPhoto: boolean;
+  photoVersion: number;
   busy: boolean;
   optimizationRevision: number;
+  onChangeLayout: (next: LayoutStyleOptions) => void;
+  onOpenPhotoUpload: () => void;
+  onDeletePhoto: () => void;
+  onLatexSourceUpdated: (lang: SingleLanguage, latexSource: string) => void;
   onBack: () => void;
   onOptimize: (lang: SingleLanguage, acceptedIds: string[]) => void;
 }
 
+const DEFAULT_RENDER_SIG = JSON.stringify({
+  template_id: "ats_classic",
+  accent_color: "#183A63",
+  include_photo: false,
+  photo_shape: "rounded",
+  hasPhoto: false,
+  photoVersion: 0,
+});
+
 export const PreviewExportStep: React.FC<Props> = ({
   result,
   germanOptions,
+  templates,
+  layoutOptions,
+  hasPhoto,
+  photoVersion,
   busy,
   optimizationRevision,
+  onChangeLayout,
+  onOpenPhotoUpload,
+  onDeletePhoto,
+  onLatexSourceUpdated,
   onBack,
   onOptimize,
 }) => {
@@ -59,10 +88,12 @@ export const PreviewExportStep: React.FC<Props> = ({
     useState<LatexCompileErrorInfo | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
+  const [renderingLayout, setRenderingLayout] = useState(false);
 
   const previewCardRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<LatexCodeEditorHandle | null>(null);
   const compileAbortRef = useRef<AbortController | null>(null);
+  const renderedSigByLangRef = useRef<Record<string, string>>({});
 
   useEffect(() => {
     if (!availableLangs.includes(activeLang) && availableLangs.length > 0) {
@@ -84,6 +115,11 @@ export const PreviewExportStep: React.FC<Props> = ({
     setCompileError(null);
     setViewMode("pdf");
     setIsEditingLatex(false);
+    // Freshly tailored or optimized sources from backend start with default ats_classic without real photo
+    renderedSigByLangRef.current = {
+      de: DEFAULT_RENDER_SIG,
+      en: DEFAULT_RENDER_SIG,
+    };
     setPdfUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
@@ -103,6 +139,15 @@ export const PreviewExportStep: React.FC<Props> = ({
     editedLatex[activeLang] !== undefined &&
     editedLatex[activeLang] !== baseTex;
   const currentATS: ATSScoreReport | undefined = result.ats_reports[activeLang];
+
+  const desiredSig = JSON.stringify({
+    template_id: layoutOptions.template_id,
+    accent_color: layoutOptions.accent_color,
+    include_photo: layoutOptions.include_photo,
+    photo_shape: layoutOptions.photo_shape,
+    hasPhoto,
+    photoVersion: layoutOptions.include_photo && hasPhoto ? photoVersion : 0,
+  });
 
   const compileManual = useCallback(
     async (texToCompile: string, lang: SingleLanguage) => {
@@ -156,28 +201,104 @@ export const PreviewExportStep: React.FC<Props> = ({
     [result.application_id]
   );
 
+  // Re-render LaTeX when template, accent color, or photo state changes (without overwriting unsaved manual edits)
+  useEffect(() => {
+    if (!currentCV || isModified) return;
+    if (renderedSigByLangRef.current[activeLang] === desiredSig) return;
+
+    let cancelled = false;
+    const run = async () => {
+      setRenderingLayout(true);
+      setExportError(null);
+      setCompileError(null);
+      try {
+        const rendered = await renderTemplatePreview({
+          application_id: result.application_id,
+          tailored_cv: currentCV,
+          german_options: germanOptions,
+          layout_options: layoutOptions,
+        });
+        if (cancelled) return;
+        renderedSigByLangRef.current[activeLang] = desiredSig;
+        onLatexSourceUpdated(activeLang, rendered.latex_source);
+        if (viewMode === "pdf" || !isEditingLatex) {
+          await compileManual(rendered.latex_source, activeLang);
+        } else {
+          setPdfDirty(true);
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setExportError(
+          err instanceof Error
+            ? err.message
+            : "Failed to render selected template"
+        );
+      } finally {
+        if (!cancelled) {
+          setRenderingLayout(false);
+        }
+      }
+    };
+
+    void run();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    activeLang,
+    compileManual,
+    currentCV,
+    desiredSig,
+    germanOptions,
+    isEditingLatex,
+    isModified,
+    layoutOptions,
+    onLatexSourceUpdated,
+    result.application_id,
+    viewMode,
+  ]);
+
   // Automatically load the compiled PDF when landing on Full PDF Preview (never runs while editing LaTeX)
   useEffect(() => {
     if (
       viewMode === "pdf" &&
       !isEditingLatex &&
+      !renderingLayout &&
       !pdfUrl &&
       !compileError &&
       !exporting &&
-      currentTex.trim()
+      currentTex.trim() &&
+      renderedSigByLangRef.current[activeLang] === desiredSig
     ) {
       void compileManual(currentTex, activeLang);
     }
   }, [
     viewMode,
     isEditingLatex,
+    renderingLayout,
     pdfUrl,
     compileError,
     exporting,
     currentTex,
     activeLang,
+    desiredSig,
     compileManual,
   ]);
+
+  const handleLayoutChange = (next: LayoutStyleOptions) => {
+    if (isModified) {
+      const ok = window.confirm(
+        "Switching the Overleaf template, accent color, or photo settings will replace your manual LaTeX edits for this language. Continue?"
+      );
+      if (!ok) return;
+      setEditedLatex((prev) => {
+        const copy = { ...prev };
+        delete copy[activeLang];
+        return copy;
+      });
+    }
+    onChangeLayout(next);
+  };
 
   const triggerDownload = (blob: Blob, filename: string) => {
     const url = URL.createObjectURL(blob);
@@ -203,13 +324,14 @@ export const PreviewExportStep: React.FC<Props> = ({
         tailored_cvs: result.tailored_cvs,
         latex_overrides: overrides,
         german_options: germanOptions,
+        layout_options: layoutOptions,
         format,
         language: format === "zip" ? undefined : activeLang,
       });
       const filename =
         format === "zip"
-          ? "deutsch_cv_bundle.zip"
-          : `cv_${activeLang}.${format}`;
+          ? `deutsch_cv_${layoutOptions.template_id}_overleaf.zip`
+          : `cv_${activeLang}_${layoutOptions.template_id}.${format}`;
       triggerDownload(blob, filename);
     } catch (err) {
       setExportError(err instanceof Error ? err.message : "Export failed");
@@ -330,7 +452,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           <div className="row">
             <button
               className="btn primary"
-              disabled={exporting}
+              disabled={exporting || renderingLayout}
               onClick={() => handleDownload("pdf")}
             >
               <Download size={15} />
@@ -338,18 +460,23 @@ export const PreviewExportStep: React.FC<Props> = ({
             </button>
             <button
               className="btn"
-              disabled={exporting}
+              disabled={exporting || renderingLayout}
               onClick={() => handleDownload("tex")}
             >
               Download .tex
             </button>
-            {availableLangs.length > 1 && (
+            {(availableLangs.length > 1 ||
+              (layoutOptions.include_photo && hasPhoto)) && (
               <button
                 className="btn"
-                disabled={exporting}
+                disabled={exporting || renderingLayout}
+                title="Includes .tex, compiled .pdf, and profile_photo.jpg for 1-click Overleaf upload"
                 onClick={() => handleDownload("zip")}
               >
-                Download DE + EN (.zip)
+                <Download size={14} />
+                {layoutOptions.include_photo && hasPhoto
+                  ? "Overleaf Bundle (.zip)"
+                  : "Download DE + EN (.zip)"}
               </button>
             )}
           </div>
@@ -407,16 +534,32 @@ export const PreviewExportStep: React.FC<Props> = ({
           </div>
         )}
 
+        {/* Overleaf Template Selector, Accent Swatches & Photo Studio */}
+        {templates.length > 0 && (
+          <LayoutToolbar
+            templates={templates}
+            layoutOptions={layoutOptions}
+            hasPhoto={hasPhoto}
+            photoVersion={photoVersion}
+            busy={busy || exporting || renderingLayout}
+            onChangeLayout={handleLayoutChange}
+            onOpenPhotoUpload={onOpenPhotoUpload}
+            onDeletePhoto={onDeletePhoto}
+          />
+        )}
+
         {/* Clean 2-tab View Bar: Full PDF Preview (default) | LaTeX Source (.tex) */}
         <div className="row-between" style={{ marginBottom: 12 }}>
           <div className="row">
             <button
               className={`btn ${viewMode === "pdf" ? "primary" : ""}`}
-              disabled={exporting}
+              disabled={exporting || renderingLayout}
               onClick={handleOpenPdfOnly}
             >
               <Eye size={15} />
-              {exporting && viewMode === "pdf"
+              {renderingLayout
+                ? "Applying Template..."
+                : exporting && viewMode === "pdf"
                 ? "Compiling PDF..."
                 : "Full PDF Preview"}
             </button>
@@ -611,7 +754,11 @@ export const PreviewExportStep: React.FC<Props> = ({
               color: "var(--muted)",
             }}
           >
-            {exporting ? "Compiling PDF..." : "No PDF preview rendered yet."}
+            {renderingLayout
+              ? "Applying Overleaf template..."
+              : exporting
+              ? "Compiling PDF..."
+              : "No PDF preview rendered yet."}
           </div>
         )}
       </div>

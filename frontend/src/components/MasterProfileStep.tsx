@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Camera,
   Check,
   CheckCircle2,
   Code2,
@@ -49,6 +50,10 @@ interface Props {
   onDeleteSideCV: (id: string) => void;
   onUpdateQAMemory: (id: string, answer: string) => void;
   onDeleteQAMemory: (id: string) => void;
+  hasPhoto: boolean;
+  photoVersion: number;
+  onOpenPhotoUpload: () => void;
+  onDeletePhoto: () => void;
   onNext: () => void;
 }
 
@@ -85,6 +90,10 @@ export const MasterProfileStep: React.FC<Props> = ({
   onDeleteSideCV,
   onUpdateQAMemory,
   onDeleteQAMemory,
+  hasPhoto,
+  photoVersion,
+  onOpenPhotoUpload,
+  onDeletePhoto,
   onNext,
 }) => {
   const [dragging, setDragging] = useState(false);
@@ -249,6 +258,40 @@ export const MasterProfileStep: React.FC<Props> = ({
             </span>
           </div>
           <div className="row">
+            {hasPhoto && (
+              <img
+                src={`/api/profile/photo?v=${photoVersion}`}
+                alt="Saved CV Photo"
+                title="Saved CV Photo (auto-applied to photo-capable Overleaf templates)"
+                style={{
+                  width: 34,
+                  height: 34,
+                  borderRadius: 8,
+                  objectFit: "cover",
+                  border: "1.5px solid var(--primary)",
+                }}
+              />
+            )}
+            <button
+              className="btn"
+              disabled={busy}
+              onClick={onOpenPhotoUpload}
+              title="Upload or crop your CV portrait photo (stored locally in data/profile_photo.jpg)"
+            >
+              <Camera size={15} />
+              {hasPhoto ? "Change Photo" : "Upload Photo"}
+            </button>
+            {hasPhoto && (
+              <button
+                className="btn danger"
+                disabled={busy}
+                title="Remove saved CV photo"
+                style={{ padding: "8px 9px" }}
+                onClick={onDeletePhoto}
+              >
+                <Trash2 size={14} />
+              </button>
+            )}
             {uploadedSource && (
               <button
                 className="btn"

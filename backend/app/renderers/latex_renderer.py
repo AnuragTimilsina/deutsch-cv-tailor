@@ -154,6 +154,7 @@ def render_cv_latex(
     show_photo_placeholder = bool(
         spec.supports_photo
         and not show_real_photo
+        and not has_photo
         and (opts.include_photo_placeholder or layout.include_photo)
     )
     use_tikz_photo = show_real_photo and layout.photo_shape in ("rounded", "circle")

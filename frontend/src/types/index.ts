@@ -105,6 +105,7 @@ export interface ProfileBundle {
   master_cv: MasterCV;
   side_cvs: SideCV[];
   qa_memory: QAMemoryEntry[];
+  has_photo?: boolean;
 }
 
 export interface GermanCVOptions {
@@ -113,6 +114,32 @@ export interface GermanCVOptions {
   include_signature_block: boolean;
   signature_place: string;
   signature_date: string;
+}
+
+export type PhotoShape = "rectangle" | "rounded" | "circle";
+
+export interface LayoutStyleOptions {
+  template_id: string;
+  accent_color: string;
+  include_photo: boolean;
+  photo_shape: PhotoShape;
+}
+
+export interface LatexTemplateSpec {
+  id: string;
+  name: string;
+  short_name: string;
+  description: string;
+  supports_photo: boolean;
+  ats_optimized: boolean;
+  default_photo_shape: PhotoShape;
+  recommended_for: string;
+}
+
+export interface RenderPreviewResponse {
+  latex_source: string;
+  template_id: string;
+  photo_embedded: boolean;
 }
 
 export interface PastedJobInput {
