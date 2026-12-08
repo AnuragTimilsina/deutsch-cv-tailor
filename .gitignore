@@ -17,8 +17,8 @@ dist/
 downloads/
 eggs/
 .eggs/
-lib/
-lib64/
+/lib/
+/lib64/
 parts/
 sdist/
 var/
@@ -242,14 +242,15 @@ secrets.json
 credentials.json
 
 # 2. Personal CV data (PII), side CVs, Q&A memory & application history
-data/
-**/data/
+/data/
+/backend/data/
 master_profile.json
 side_cvs.json
 qa_memory.json
-uploads/
-outputs/
-exports/
+profile_photo.jpg
+/uploads/
+/outputs/
+/exports/
 
 # 3. Generated or uploaded CV documents & bundles (keep .tex.j2 templates tracked)
 *.pdf

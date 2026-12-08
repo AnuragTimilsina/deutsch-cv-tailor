@@ -55,5 +55,7 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     settings = Settings()
+    if not settings.data_dir.is_absolute():
+        settings.data_dir = (REPO_ROOT / settings.data_dir).resolve()
     ensure_private_dir(settings.data_dir)
     return settings

@@ -17,11 +17,15 @@ if str(BACKEND_DIR) not in sys.path:
 
 from app.config import get_settings
 from app.renderers.latex_renderer import (
-    compile_latex_to_pdf,
+    PROFILE_PHOTO_FILENAME,
     find_latex_compiler,
-    render_cv_latex,
 )
-from app.schemas.cv import GermanCVOptions, LanguageMode, SideCVCreate
+from app.schemas.cv import (
+    GermanCVOptions,
+    LanguageMode,
+    LayoutStyleOptions,
+    SideCVCreate,
+)
 from app.schemas.job import PastedJobInput
 from app.schemas.workflow import ApplicationRecord, QuestionnaireAnswer
 from app.services.ats_scorer import optimize_cv_for_ats, run_ats_check
@@ -31,7 +35,12 @@ from app.services.cv_importer import (
 )
 from app.services.cv_tailor import tailor_cv_for_languages
 from app.services.gap_analyzer import analyze_job_and_gaps
-from app.services.gemini_client import GeminiService
+from app.services.gemini_client import (
+    GeminiAPIError,
+    GeminiConfigurationError,
+    GeminiService,
+)
+from app.services.photo_processor import render_framed_photo
 from app.storage.local_store import LocalStore
 
 
@@ -41,8 +50,25 @@ def _get_runtime(model_override: str | None = None) -> tuple[LocalStore, GeminiS
     gemini = GeminiService(
         api_key=settings.gemini_api_key,
         model=model_override or settings.gemini_model,
+        fallback_models=settings.gemini_fallback_models,
     )
     return store, gemini
+
+
+def _stage_photo_assets(
+    store: LocalStore, layout_options: LayoutStyleOptions
+) -> tuple[bool, dict[str, bytes] | None]:
+    photo = store.get_profile_photo_bytes()
+    if not photo:
+        return False, None
+    bg_hex = "#F3F6FA" if layout_options.template_id == "sidebar_modern" else "#FFFFFF"
+    framed = render_framed_photo(
+        photo,
+        shape=layout_options.photo_shape,
+        accent_hex=layout_options.accent_color,
+        bg_hex=bg_hex,
+    )
+    return True, {PROFILE_PHOTO_FILENAME: framed}
 
 
 def cmd_status(_args: argparse.Namespace) -> None:
@@ -57,6 +83,7 @@ def cmd_status(_args: argparse.Namespace) -> None:
                 "default_model": settings.gemini_model,
                 "latex_compiler": compiler_name,
                 "latex_compiler_path": compiler_path,
+                "has_profile_photo": store.has_profile_photo(),
                 "side_cvs_count": len(store.list_side_cvs()),
                 "qa_memory_count": len(store.list_qa_memory()),
                 "applications_count": len(store.list_applications()),
@@ -94,17 +121,18 @@ def cmd_add_side_cv(args: argparse.Namespace) -> None:
 
 def cmd_analyze(args: argparse.Namespace) -> None:
     store, gemini = _get_runtime(args.model)
-    jd_text = Path(args.jd_file).read_text(encoding="utf-8")
+    jd_text = Path(args.jd_file).expanduser().resolve().read_text(encoding="utf-8")
     job = PastedJobInput(
         description=jd_text,
         role_title=args.role or "",
         company=args.company or "",
     )
     lang_mode = LanguageMode(args.lang)
+    side_cvs = store.get_active_side_cvs()
     result = analyze_job_and_gaps(
         job=job,
         master_cv=store.get_master_cv(),
-        side_cvs=store.get_active_side_cvs(),
+        side_cvs=side_cvs,
         qa_memory=store.list_qa_memory(),
         language_mode=lang_mode,
         gemini=gemini,
@@ -116,6 +144,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
             job_requirements=result.job_requirements,
             language_mode=lang_mode,
             baseline_ats_score=result.baseline_ats_score,
+            selected_side_cv_ids=[s.id for s in side_cvs],
             questions=result.questions,
         )
     )
@@ -127,7 +156,9 @@ def cmd_tailor(args: argparse.Namespace) -> None:
     rec = store.get_application(args.app_id)
     answers: list[QuestionnaireAnswer] = []
     if args.answers_file:
-        raw_ans = json.loads(Path(args.answers_file).read_text(encoding="utf-8"))
+        raw_ans = json.loads(
+            Path(args.answers_file).expanduser().resolve().read_text(encoding="utf-8")
+        )
         answers = [QuestionnaireAnswer.model_validate(item) for item in raw_ans]
         if args.save_memory:
             store.append_qa_memory(
@@ -144,19 +175,31 @@ def cmd_tailor(args: argparse.Namespace) -> None:
         include_personal_details=args.de_personal,
         include_signature_block=not args.no_de_signature,
     )
+    layout = LayoutStyleOptions(
+        template_id=args.template,
+        accent_color=args.accent,
+        include_photo=args.include_photo or store.has_profile_photo(),
+        photo_shape=args.photo_shape,
+    )
+    has_photo, assets = _stage_photo_assets(store, layout)
 
+    side_cvs = store.get_active_side_cvs(rec.selected_side_cv_ids)
     tailored = tailor_cv_for_languages(
         language_mode=lang_mode,
         job=rec.job,
         job_requirements=rec.job_requirements,
         master_cv=store.get_master_cv(),
-        side_cvs=store.get_active_side_cvs(),
+        side_cvs=side_cvs,
         qa_memory=store.list_qa_memory(),
         answers=answers,
         gemini=gemini,
     )
 
-    out_dir = Path(args.out_dir).expanduser().resolve() if args.out_dir else (store.applications_dir / rec.application_id)
+    out_dir = (
+        Path(args.out_dir).expanduser().resolve()
+        if args.out_dir
+        else (store.applications_dir / rec.application_id)
+    )
     out_dir.mkdir(parents=True, exist_ok=True)
 
     summary = {}
@@ -166,6 +209,9 @@ def cmd_tailor(args: argparse.Namespace) -> None:
             tailored_cv=tcv,
             baseline_score=rec.baseline_ats_score,
             german_options=opts,
+            layout_options=layout,
+            has_photo=has_photo,
+            photo_assets=assets,
             gemini=gemini,
         )
         rec.tailored_cvs[lang] = tcv
@@ -188,32 +234,38 @@ def cmd_tailor(args: argparse.Namespace) -> None:
 
     rec.answers = answers
     rec.language_mode = lang_mode
+    rec.german_options = opts
+    rec.layout_options = layout
     store.save_application(rec)
     print(json.dumps({"application_id": rec.application_id, "outputs": summary}, indent=2))
 
 
-def cmd_optimize(args: argparse.Namespace) -> None:
+def cmd_ats_check(args: argparse.Namespace) -> None:
     store, gemini = _get_runtime(args.model)
     rec = store.get_application(args.app_id)
     lang = args.lang
+    if lang not in rec.tailored_cvs:
+        raise KeyError(f"No tailored '{lang}' CV found for application '{args.app_id}'.")
     tcv = rec.tailored_cvs[lang]
-    report = rec.ats_reports[lang]
-    accepted_ids = set(args.accept or [])
-    accepted = [s for s in report.suggestions if s.id in accepted_ids]
-
-    opt, pdf_bytes = optimize_cv_for_ats(
-        job_requirements=rec.job_requirements,
-        master_cv=store.get_master_cv(),
-        side_cvs=store.get_active_side_cvs(),
-        tailored_cv=tcv,
-        accepted_suggestions=accepted,
-        baseline_score=rec.baseline_ats_score,
-        german_options=GermanCVOptions(),
-        gemini=gemini,
+    layout = LayoutStyleOptions(
+        template_id=args.template or rec.layout_options.template_id,
+        accent_color=args.accent or rec.layout_options.accent_color,
+        include_photo=rec.layout_options.include_photo,
+        photo_shape=args.photo_shape or rec.layout_options.photo_shape,
     )
-    rec.tailored_cvs[lang] = opt.tailored_cv
-    rec.latex_sources[lang] = opt.latex_source
-    rec.ats_reports[lang] = opt.ats_report
+    has_photo, assets = _stage_photo_assets(store, layout)
+    report, tex, pdf_bytes, compiler_used = run_ats_check(
+        job_requirements=rec.job_requirements,
+        tailored_cv=tcv,
+        baseline_score=rec.baseline_ats_score,
+        german_options=rec.german_options,
+        layout_options=layout,
+        has_photo=has_photo,
+        photo_assets=assets,
+        gemini=gemini if gemini.api_key else None,
+    )
+    rec.ats_reports[lang] = report
+    rec.latex_sources[lang] = tex
     store.save_application(rec)
     if pdf_bytes:
         store.save_application_pdf(rec.application_id, lang, pdf_bytes)
@@ -222,9 +274,74 @@ def cmd_optimize(args: argparse.Namespace) -> None:
             {
                 "application_id": rec.application_id,
                 "language": lang,
+                "compiler_used": compiler_used,
+                "ats_report": report.model_dump(),
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
+
+
+def cmd_optimize(args: argparse.Namespace) -> None:
+    store, gemini = _get_runtime(args.model)
+    rec = store.get_application(args.app_id)
+    lang = args.lang
+    if lang not in rec.tailored_cvs or lang not in rec.ats_reports:
+        raise KeyError(
+            f"Application '{args.app_id}' does not have a tailored '{lang}' CV + ATS report yet."
+        )
+    tcv = rec.tailored_cvs[lang]
+    report = rec.ats_reports[lang]
+    accepted_ids = set(args.accept or [])
+    accepted = [s for s in report.suggestions if s.id in accepted_ids]
+
+    layout = rec.layout_options
+    has_photo, assets = _stage_photo_assets(store, layout)
+    side_cvs = store.get_active_side_cvs(rec.selected_side_cv_ids)
+
+    opt, pdf_bytes = optimize_cv_for_ats(
+        job_requirements=rec.job_requirements,
+        master_cv=store.get_master_cv(),
+        side_cvs=side_cvs,
+        tailored_cv=tcv,
+        accepted_suggestions=accepted,
+        baseline_score=rec.baseline_ats_score,
+        german_options=rec.german_options,
+        layout_options=layout,
+        has_photo=has_photo,
+        photo_assets=assets,
+        gemini=gemini,
+    )
+    rec.tailored_cvs[lang] = opt.tailored_cv
+    rec.latex_sources[lang] = opt.latex_source
+    rec.ats_reports[lang] = opt.ats_report
+    store.save_application(rec)
+
+    out_dir = (
+        Path(args.out_dir).expanduser().resolve()
+        if args.out_dir
+        else (store.applications_dir / rec.application_id)
+    )
+    out_dir.mkdir(parents=True, exist_ok=True)
+    tex_path = out_dir / f"cv_{lang}.tex"
+    tex_path.write_text(opt.latex_source, encoding="utf-8")
+    pdf_path = None
+    if pdf_bytes:
+        store.save_application_pdf(rec.application_id, lang, pdf_bytes)
+        pdf_path = out_dir / f"cv_{lang}.pdf"
+        pdf_path.write_bytes(pdf_bytes)
+
+    print(
+        json.dumps(
+            {
+                "application_id": rec.application_id,
+                "language": lang,
                 "new_ats_score": opt.ats_report.overall_score,
                 "score_delta": opt.ats_report.score_delta,
                 "pdf_available": opt.pdf_available,
+                "tex_path": str(tex_path),
+                "pdf_path": str(pdf_path) if pdf_path else None,
             },
             indent=2,
         )
@@ -263,6 +380,10 @@ def main() -> None:
     p_ta.add_argument("app_id", help="Application ID from analyze")
     p_ta.add_argument("--answers-file", default=None, help="Optional JSON file of QuestionnaireAnswer items")
     p_ta.add_argument("--lang", choices=["de", "en", "both"], default=None)
+    p_ta.add_argument("--template", default="ats_classic")
+    p_ta.add_argument("--accent", default="#183A63")
+    p_ta.add_argument("--include-photo", action="store_true")
+    p_ta.add_argument("--photo-shape", choices=["rectangle", "rounded", "circle"], default="rounded")
     p_ta.add_argument("--out-dir", default=None)
     p_ta.add_argument("--save-memory", action="store_true")
     p_ta.add_argument("--de-photo", action="store_true")
@@ -271,15 +392,39 @@ def main() -> None:
     p_ta.add_argument("--model", default=None)
     p_ta.set_defaults(func=cmd_tailor)
 
+    p_ats = sub.add_parser("ats-check", help="Run ATS score & PDF parseability check on a tailored application")
+    p_ats.add_argument("app_id", help="Application ID")
+    p_ats.add_argument("--lang", choices=["de", "en"], required=True)
+    p_ats.add_argument("--template", default=None)
+    p_ats.add_argument("--accent", default=None)
+    p_ats.add_argument("--photo-shape", choices=["rectangle", "rounded", "circle"], default=None)
+    p_ats.add_argument("--model", default=None)
+    p_ats.set_defaults(func=cmd_ats_check)
+
     p_opt = sub.add_parser("optimize", help="Run grounded ATS optimization with approved suggestion IDs")
     p_opt.add_argument("app_id")
     p_opt.add_argument("--lang", choices=["de", "en"], required=True)
     p_opt.add_argument("--accept", nargs="*", default=[], help="Approved suggestion IDs e.g. sug-1 sug-2")
+    p_opt.add_argument("--out-dir", default=None)
     p_opt.add_argument("--model", default=None)
     p_opt.set_defaults(func=cmd_optimize)
 
     args = parser.parse_args()
-    args.func(args)
+    try:
+        args.func(args)
+    except FileNotFoundError as exc:
+        print(f"Error: file not found: {exc.filename or exc}", file=sys.stderr)
+        sys.exit(2)
+    except KeyError as exc:
+        msg = str(exc.args[0]) if exc.args else str(exc)
+        print(f"Error: {msg}", file=sys.stderr)
+        sys.exit(3)
+    except (ValueError, GeminiConfigurationError) as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(4)
+    except GeminiAPIError as exc:
+        print(f"Gemini API error: {exc}", file=sys.stderr)
+        sys.exit(5)
 
 
 if __name__ == "__main__":

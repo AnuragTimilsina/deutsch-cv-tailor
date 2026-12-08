@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Installs the lightweight Tectonic LaTeX engine directly into the sibling venv bin/
-# (or a specified target directory) so Deutsch CV Tailor can compile LaTeX -> PDF
-# directly without requiring a multi-GB system TeX Live installation.
+# Installs a pinned release of the lightweight Tectonic LaTeX engine (macOS & Linux)
+# directly from official GitHub release archives (avoiding unpinned curl | sh).
+# On Windows, install Tectonic from https://tectonic-typesetting.github.io or MiKTeX / TeX Live.
+
+TECTONIC_VERSION="0.15.0"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
@@ -28,9 +30,38 @@ if command -v tectonic >/dev/null 2>&1; then
   exit 0
 fi
 
+OS="$(uname -s)"
+ARCH="$(uname -m)"
+ASSET=""
+case "${OS}:${ARCH}" in
+  Linux:x86_64)
+    ASSET="tectonic-${TECTONIC_VERSION}-x86_64-unknown-linux-gnu.tar.gz"
+    ;;
+  Linux:aarch64|Linux:arm64)
+    ASSET="tectonic-${TECTONIC_VERSION}-aarch64-unknown-linux-musl.tar.gz"
+    ;;
+  Darwin:arm64|Darwin:aarch64)
+    ASSET="tectonic-${TECTONIC_VERSION}-aarch64-apple-darwin.tar.gz"
+    ;;
+  Darwin:x86_64)
+    ASSET="tectonic-${TECTONIC_VERSION}-x86_64-apple-darwin.tar.gz"
+    ;;
+  *)
+    echo "Unsupported OS/arch (${OS}/${ARCH}) for automated tectonic download." >&2
+    echo "Install Tectonic manually (https://tectonic-typesetting.github.io) or TeX Live / MiKTeX." >&2
+    exit 1
+    ;;
+esac
+
+URL="https://github.com/tectonic-typesetting/tectonic/releases/download/tectonic%40${TECTONIC_VERSION}/${ASSET}"
 mkdir -p "${TARGET_DIR}"
 
-echo "Installing tectonic standalone binary into ${TARGET_DIR}..."
-(cd "${TARGET_DIR}" && curl --proto '=https' --tlsv1.2 -fsSL https://drop-sh.fullyjustified.net | sh)
+TMPDIR_WORK="$(mktemp -d)"
+trap 'rm -rf "${TMPDIR_WORK}"' EXIT
+
+echo "Downloading pinned Tectonic v${TECTONIC_VERSION} (${ASSET})..."
+curl --proto '=https' --tlsv1.2 -fsSL -o "${TMPDIR_WORK}/${ASSET}" "${URL}"
+tar -xzf "${TMPDIR_WORK}/${ASSET}" -C "${TMPDIR_WORK}" tectonic
+mv "${TMPDIR_WORK}/tectonic" "${TARGET_DIR}/tectonic"
 chmod +x "${TARGET_DIR}/tectonic"
-echo "Installed tectonic at ${TARGET_DIR}/tectonic"
+echo "Installed tectonic v${TECTONIC_VERSION} at ${TARGET_DIR}/tectonic"
