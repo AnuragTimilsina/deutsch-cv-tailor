@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import io
 import re
 import uuid
@@ -25,19 +26,25 @@ from app.schemas.workflow import (
     ApplicationSummary,
     CompileLatexRequest,
     ExportRequest,
+    LangKey,
     RenderPreviewRequest,
     RenderPreviewResponse,
     TailorRequest,
     TailorResponse,
 )
+from app.services.activity_log import activity_log, sanitize_log_text
 from app.services.ats_scorer import run_ats_check
 from app.services.cv_tailor import tailor_cv_for_languages
 from app.services.gap_analyzer import analyze_job_and_gaps
-from app.services.gemini_client import GeminiService
+from app.services.llm.base import LLMProvider
 from app.services.photo_processor import render_framed_photo
 from app.storage.local_store import LocalStore
 
 router = APIRouter(prefix="/api", tags=["workflow"])
+
+
+def _key_error_detail(exc: KeyError) -> str:
+    return str(exc.args[0]) if exc.args else "Resource not found."
 
 
 @router.get("/applications", response_model=list[ApplicationSummary])
@@ -55,7 +62,7 @@ def get_application(
     try:
         return store.get_application(application_id)
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=_key_error_detail(exc)) from exc
 
 
 @router.patch("/applications/{application_id}", response_model=ApplicationRecord)
@@ -71,7 +78,7 @@ def patch_application(
             pinned=payload.pinned,
         )
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=_key_error_detail(exc)) from exc
 
 
 @router.delete("/applications/{application_id}")
@@ -83,14 +90,14 @@ def delete_application(
         store.delete_application(application_id)
         return {"status": "deleted", "id": application_id}
     except KeyError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
+        raise HTTPException(status_code=404, detail=_key_error_detail(exc)) from exc
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
 def analyze_job(
     payload: AnalyzeRequest,
     store: LocalStore = Depends(get_store),
-    gemini: GeminiService = Depends(get_gemini_service),
+    gemini: LLMProvider = Depends(get_gemini_service),
 ) -> AnalyzeResponse:
     master_cv = payload.master_cv or store.get_master_cv()
     side_cvs = store.get_active_side_cvs(payload.side_cv_ids)
@@ -112,20 +119,51 @@ def analyze_job(
             job_requirements=result.job_requirements,
             language_mode=payload.language_mode,
             baseline_ats_score=result.baseline_ats_score,
+            selected_side_cv_ids=[s.id for s in side_cvs],
             questions=result.questions,
         )
     )
     return result
 
 
+def _photo_assets(
+    store: LocalStore,
+    layout_options: LayoutStyleOptions | None = None,
+) -> dict[str, bytes] | None:
+    photo = store.get_profile_photo_bytes()
+    if not photo:
+        return None
+    opts = layout_options or LayoutStyleOptions()
+    bg_hex = "#F3F6FA" if opts.template_id == "sidebar_modern" else "#FFFFFF"
+    framed = render_framed_photo(
+        photo,
+        shape=opts.photo_shape,
+        accent_hex=opts.accent_color,
+        bg_hex=bg_hex,
+    )
+    return {PROFILE_PHOTO_FILENAME: framed}
+
+
 @router.post("/tailor", response_model=TailorResponse)
 def tailor_cv(
     payload: TailorRequest,
     store: LocalStore = Depends(get_store),
-    gemini: GeminiService = Depends(get_gemini_service),
+    gemini: LLMProvider = Depends(get_gemini_service),
 ) -> TailorResponse:
+    existing_rec: ApplicationRecord | None = None
+    if payload.application_id:
+        try:
+            existing_rec = store.get_application(payload.application_id)
+        except KeyError:
+            existing_rec = None
+
     master_cv = payload.master_cv or store.get_master_cv()
-    side_cvs = store.get_active_side_cvs(payload.side_cv_ids)
+    selected_ids = (
+        payload.side_cv_ids
+        if payload.side_cv_ids is not None
+        else (existing_rec.selected_side_cv_ids if existing_rec else None)
+    )
+    side_cvs = store.get_active_side_cvs(selected_ids)
     qa_memory = store.list_qa_memory()
 
     saved_count = 0
@@ -151,31 +189,49 @@ def tailor_cv(
     )
 
     app_id = payload.application_id or f"app-{uuid.uuid4().hex[:10]}"
-    latex_sources: dict[str, str] = {}
-    ats_reports: dict[str, ATSScoreReport] = {}
+    assets = _photo_assets(store, payload.layout_options)
+    has_photo = assets is not None
 
-    for lang, tcv in tailored_cvs.items():
-        report, tex_source, pdf_bytes, _ = run_ats_check(
+    latex_sources: dict[LangKey, str] = {}
+    ats_reports: dict[LangKey, ATSScoreReport] = {}
+
+    def _run_check_for(item: tuple[LangKey, object]):
+        lang, tcv = item
+        return lang, run_ats_check(
             job_requirements=payload.job_requirements,
-            tailored_cv=tcv,
+            tailored_cv=tcv,  # type: ignore[arg-type]
             baseline_score=payload.baseline_ats_score,
             german_options=payload.german_options,
+            layout_options=payload.layout_options,
+            has_photo=has_photo,
+            photo_assets=assets,
             gemini=gemini,
         )
+
+    items = list(tailored_cvs.items())
+    if len(items) > 1:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(_run_check_for, items))
+    else:
+        results = [_run_check_for(it) for it in items]
+
+    for lang, (report, tex_source, pdf_bytes, _) in results:
         latex_sources[lang] = tex_source
         ats_reports[lang] = report
         if pdf_bytes:
             store.save_application_pdf(app_id, lang, pdf_bytes)
 
-    try:
-        existing = store.get_application(app_id)
-        existing.answers = payload.answers
-        existing.tailored_cvs = tailored_cvs
-        existing.latex_sources = latex_sources
-        existing.ats_reports = ats_reports
-        existing.language_mode = payload.language_mode
-        store.save_application(existing)
-    except KeyError:
+    if existing_rec is not None:
+        existing_rec.answers = payload.answers
+        existing_rec.tailored_cvs = tailored_cvs
+        existing_rec.latex_sources = latex_sources
+        existing_rec.ats_reports = ats_reports
+        existing_rec.language_mode = payload.language_mode
+        existing_rec.selected_side_cv_ids = [s.id for s in side_cvs]
+        existing_rec.german_options = payload.german_options
+        existing_rec.layout_options = payload.layout_options
+        store.save_application(existing_rec)
+    else:
         store.save_application(
             ApplicationRecord(
                 application_id=app_id,
@@ -183,6 +239,9 @@ def tailor_cv(
                 job_requirements=payload.job_requirements,
                 language_mode=payload.language_mode,
                 baseline_ats_score=payload.baseline_ats_score,
+                selected_side_cv_ids=[s.id for s in side_cvs],
+                german_options=payload.german_options,
+                layout_options=payload.layout_options,
                 answers=payload.answers,
                 tailored_cvs=tailored_cvs,
                 latex_sources=latex_sources,
@@ -197,25 +256,8 @@ def tailor_cv(
         latex_sources=latex_sources,
         ats_reports=ats_reports,
         saved_memory_count=saved_count,
+        model_used=getattr(gemini, "last_model_used", None),
     )
-
-
-def _photo_assets(
-    store: LocalStore,
-    layout_options: LayoutStyleOptions | None = None,
-) -> dict[str, bytes] | None:
-    photo = store.get_profile_photo_bytes()
-    if not photo:
-        return None
-    opts = layout_options or LayoutStyleOptions()
-    bg_hex = "#F3F6FA" if opts.template_id == "sidebar_modern" else "#FFFFFF"
-    framed = render_framed_photo(
-        photo,
-        shape=opts.photo_shape,
-        accent_hex=opts.accent_color,
-        bg_hex=bg_hex,
-    )
-    return {PROFILE_PHOTO_FILENAME: framed}
 
 
 @router.post("/render", response_model=RenderPreviewResponse)
@@ -236,9 +278,15 @@ def render_template_preview(
         try:
             rec = store.get_application(payload.application_id)
             rec.latex_sources[payload.tailored_cv.language] = tex
+            rec.layout_options = payload.layout_options
+            rec.german_options = payload.german_options
             store.save_application(rec)
         except KeyError:
-            pass
+            activity_log.add(
+                "warning",
+                "storage",
+                f"Skipped persisting rendered .tex: application '{payload.application_id}' was not found.",
+            )
     return RenderPreviewResponse(
         latex_source=tex,
         template_id=spec.id,
@@ -262,6 +310,7 @@ def export_cv(
     if payload.format == "zip":
         buf = io.BytesIO()
         include_photo_asset = False
+        compile_warnings: list[str] = []
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for lang, tcv in payload.tailored_cvs.items():
                 tex = payload.latex_overrides.get(lang) or render_cv_latex(
@@ -278,11 +327,24 @@ def export_cv(
                 if compiled.success and compiled.pdf_bytes:
                     zf.writestr(f"cv_{lang}.pdf", compiled.pdf_bytes)
                     if payload.application_id:
-                        store.save_application_pdf(
-                            payload.application_id, lang, compiled.pdf_bytes
-                        )
+                        try:
+                            store.save_application_pdf(
+                                payload.application_id, lang, compiled.pdf_bytes
+                            )
+                        except (KeyError, ValueError):
+                            pass
+                else:
+                    compile_warnings.append(
+                        f"cv_{lang}.pdf was not compiled ({compiled.compiler_used or 'no compiler'}): "
+                        f"{sanitize_log_text(compiled.log)[:300]}"
+                    )
             if include_photo_asset and assets:
                 zf.writestr(PROFILE_PHOTO_FILENAME, assets[PROFILE_PHOTO_FILENAME])
+            if compile_warnings:
+                zf.writestr(
+                    "COMPILE_WARNINGS.txt",
+                    "\n\n".join(compile_warnings) + "\n",
+                )
         return Response(
             content=buf.getvalue(),
             media_type="application/zip",
@@ -291,7 +353,7 @@ def export_cv(
             },
         )
 
-    lang_key = payload.language or next(iter(payload.tailored_cvs.keys()))
+    lang_key: LangKey = payload.language or next(iter(payload.tailored_cvs.keys()))
     if lang_key not in payload.tailored_cvs:
         raise HTTPException(
             status_code=404, detail=f"Language '{lang_key}' not in tailored_cvs."
@@ -317,12 +379,20 @@ def export_cv(
 
     compiled = compile_latex_to_pdf(tex, assets=assets)
     if not compiled.success or not compiled.pdf_bytes:
+        if compiled.compiler_missing:
+            raise HTTPException(
+                status_code=503,
+                detail=compiled.log,
+            )
         raise HTTPException(
-            status_code=503,
-            detail=f"PDF compilation failed ({compiled.compiler_used or 'no compiler'}): {compiled.log[:400]}",
+            status_code=422,
+            detail=_extract_latex_error_info(compiled.log, compiled.compiler_used),
         )
     if payload.application_id:
-        store.save_application_pdf(payload.application_id, lang_key, compiled.pdf_bytes)
+        try:
+            store.save_application_pdf(payload.application_id, lang_key, compiled.pdf_bytes)
+        except (KeyError, ValueError):
+            pass
 
     return Response(
         content=compiled.pdf_bytes,
@@ -334,17 +404,18 @@ def export_cv(
 
 
 def _extract_latex_error_info(log: str, compiler: str | None) -> dict[str, object]:
-    """Extract summary message, line number, and full compiler log for UI debugging."""
+    """Extract sanitized summary message, line number, and log across tectonic/xelatex/pdflatex."""
+    safe_log = sanitize_log_text(log)
     error_line: int | None = None
     summary = ""
 
-    m_file = re.search(r"error:\s*cv\.tex:(\d+):\s*(.+)", log)
+    m_file = re.search(r"(?:error:\s*)?(?:\./)?cv\.tex:(\d+):\s*(.+)", safe_log)
     if m_file:
         error_line = int(m_file.group(1))
         summary = f"Line {error_line}: {m_file.group(2).strip()}"
     else:
-        m_bang = re.search(r"^!\s*(.+)$", log, flags=re.MULTILINE)
-        m_line = re.search(r"^l\.(\d+)\b", log, flags=re.MULTILINE)
+        m_bang = re.search(r"^!\s*(.+)$", safe_log, flags=re.MULTILINE)
+        m_line = re.search(r"^l\.(\d+)\b", safe_log, flags=re.MULTILINE)
         if m_line:
             error_line = int(m_line.group(1))
         if m_bang:
@@ -355,10 +426,11 @@ def _extract_latex_error_info(log: str, compiler: str | None) -> dict[str, objec
         summary = f"LaTeX compilation failed ({compiler or 'no compiler'})."
 
     return {
+        "error_type": "latex_compile_error",
         "message": summary,
         "compiler": compiler or "unknown",
         "error_line": error_line,
-        "full_log": log[:16000],
+        "full_log": safe_log[:16000],
     }
 
 
@@ -372,6 +444,8 @@ def compile_custom_tex(
         assets=_photo_assets(store, payload.layout_options),
     )
     if not compiled.success or not compiled.pdf_bytes:
+        if compiled.compiler_missing:
+            raise HTTPException(status_code=503, detail=compiled.log)
         raise HTTPException(
             status_code=422,
             detail=_extract_latex_error_info(compiled.log, compiled.compiler_used),
@@ -385,7 +459,11 @@ def compile_custom_tex(
                 payload.application_id, payload.language, compiled.pdf_bytes
             )
         except KeyError:
-            pass
+            activity_log.add(
+                "warning",
+                "storage",
+                f"Skipped persisting compiled PDF: application '{payload.application_id}' was not found.",
+            )
     return Response(
         content=compiled.pdf_bytes,
         media_type="application/pdf",

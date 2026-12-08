@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from functools import lru_cache
+from pathlib import Path
 import re
 from typing import Optional
 
@@ -13,11 +15,13 @@ from app.storage.local_store import LocalStore
 _VALID_MODEL_RE = re.compile(r"^gemini-[a-zA-Z0-9._-]{2,60}$")
 
 
+@lru_cache(maxsize=8)
+def _cached_store(data_dir: str, max_side_cvs: int) -> LocalStore:
+    return LocalStore(data_dir=Path(data_dir), max_side_cvs=max_side_cvs)
+
+
 def get_store(settings: Settings = Depends(get_settings)) -> LocalStore:
-    return LocalStore(
-        data_dir=settings.data_dir,
-        max_side_cvs=settings.max_side_cvs,
-    )
+    return _cached_store(str(settings.data_dir.resolve()), settings.max_side_cvs)
 
 
 def validate_model_name(model: str) -> str:

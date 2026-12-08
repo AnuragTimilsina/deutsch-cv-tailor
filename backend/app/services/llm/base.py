@@ -12,12 +12,15 @@ class LLMProvider(Protocol):
     """Minimal interface for plugging in any LLM backend (Gemini, Ollama, OpenAI, Anthropic).
 
     To contribute a new provider:
-    1. Implement these three methods in a new module under `backend/app/services/llm/`.
-    2. Wire selection in `backend/app/api/deps.py` based on config/headers.
+    1. Implement these methods in a new module under `backend/app/services/llm/`.
+    2. Wire provider selection in `backend/app/api/deps.py` (`get_llm_provider`).
     """
 
-    api_key: Optional[str]
-    model: str
+    @property
+    def api_key(self) -> Optional[str]: ...
+
+    @property
+    def model(self) -> str: ...
 
     def generate_structured(
         self,
