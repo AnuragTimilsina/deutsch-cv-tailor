@@ -23,38 +23,45 @@ Use this skill when the user wants to tailor their CV for a job description in G
 
 ## Standalone CLI Workflow (No Web Server Required)
 
-Run all commands using the project's Python interpreter (`../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py ...`):
+Run all commands using the sibling virtual environment's Python interpreter (`../.venv-deutsch-cv-tailor/bin/python`):
 
 ### 1. Check Environment & Profile Status
 ```bash
-python scripts/tailor_cli.py status
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py status
 ```
 If the user has not imported a Master CV yet:
 ```bash
-python scripts/tailor_cli.py import-master /path/to/master_cv.pdf
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py import-master /path/to/master_cv.pdf
 ```
 Optionally add up to 3 Side CVs for extra verified context:
 ```bash
-python scripts/tailor_cli.py add-side-cv /path/to/research_cv.pdf --label "Research CV"
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py add-side-cv /path/to/research_cv.pdf --label "Research CV"
 ```
 
 ### 2. Analyze Pasted Job Description & Generate Gap Questionnaire
 Save the user's pasted job description to a file (e.g. `/tmp/jd.txt`) and run:
 ```bash
-python scripts/tailor_cli.py analyze /tmp/jd.txt --lang both --company "Company" --role "Role"
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py analyze /tmp/jd.txt --lang both --company "Company" --role "Role"
 ```
 Present the **strengths**, **gaps** (noting any covered by Side CVs), and **3–6 targeted questions** to the user. Wait for their answers (they may skip any question).
 
 ### 3. Tailor CV, Compile LaTeX → PDF, and Run Final ATS Check
 Write the user's answers to a JSON file (`[{"question_id": "q1", "question": "...", "answer": "...", "target_requirement": "..."}]`) and run:
 ```bash
-python scripts/tailor_cli.py tailor <application_id> --answers-file /tmp/answers.json --lang both --save-memory
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py tailor <application_id> \
+  --answers-file /tmp/answers.json \
+  --lang both \
+  --template ats_classic \
+  --save-memory
 ```
-This outputs `.tex` and `.pdf` files for the requested language(s) along with the **ATS score**, **Before → After delta**, and **proposed ATS suggestions**.
+This outputs `.tex` and `.pdf` files for the requested language(s) along with the **ATS score**, **Before → After delta**, and **proposed ATS suggestions**. You can also re-run the ATS check standalone for any template/language:
+```bash
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py ats-check <application_id> --lang de --template german_moderncv
+```
 
 ### 4. User-Approved ATS Optimization
 Show the user the ATS score report and proposed suggestions. For any suggestions the user explicitly approves, run:
 ```bash
-python scripts/tailor_cli.py optimize <application_id> --lang de --accept sug-1 sug-2
+../.venv-deutsch-cv-tailor/bin/python scripts/tailor_cli.py optimize <application_id> --lang de --accept sug-1 sug-2
 ```
 Report the final ATS score and clickable file paths to the generated `.tex` and `.pdf` files.

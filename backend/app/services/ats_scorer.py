@@ -102,11 +102,11 @@ def cv_to_plain_text(cv: MasterCV) -> str:
 
 
 def _has_boundary_match(term: str, norm_corpus: str) -> bool:
-    """Match a technical term or phrase on token boundaries (handles C++, C#, .NET, CI/CD, Go, R)."""
+    """Match a technical term or phrase on token boundaries (handles C++, C#, .NET, CI/CD, Go, R, and trailing sentence periods)."""
     norm_term = normalize_for_matching(term)
     if not norm_term:
         return False
-    pattern = r"(?<![a-z0-9_+.#])" + re.escape(norm_term) + r"(?![a-z0-9_+.#])"
+    pattern = r"(?<![a-z0-9_+#.])" + re.escape(norm_term) + r"(?![a-z0-9_+#]|\.[a-z0-9])"
     return re.search(pattern, norm_corpus) is not None
 
 

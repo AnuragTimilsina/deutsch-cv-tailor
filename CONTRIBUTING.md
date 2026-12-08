@@ -16,18 +16,19 @@ make setup
 cp backend/.env.example backend/.env
 ```
 
-## Running Tests & Builds
+## Running Tests, Lint & Builds
 
 ```bash
 make test     # Runs backend pytest suite
-make build    # Runs frontend TypeScript check + Vite build
+make lint     # Runs ruff backend lint + frontend TypeScript typecheck
+make build    # Runs frontend TypeScript check + Vite production build
 ```
 
 ## Good First Issues & Extension Points
 
-1. **Add a new LaTeX CV Template** — Add a folder under `backend/app/renderers/templates/<template_id>/` containing `cv_de.tex.j2` and `cv_en.tex.j2`, and register it in `backend/app/renderers/template_registry.py`.
-2. **Add a new LLM Provider (Ollama, OpenAI, Anthropic)** — Implement the `LLMProvider` Protocol in `backend/app/services/llm/base.py`.
-3. **Improve German ATS Heuristics** — Enhance keyword/synonym matching and DACH CV checks in `backend/app/services/ats_scorer.py`.
+1. **Add a new LaTeX CV Template** — Add a Jinja2 template file under `backend/app/renderers/templates/<template_id>.tex.j2` (or language-specific `cv_de.tex.j2` / `cv_en.tex.j2` pair), register its `LatexTemplateSpec` in `backend/app/renderers/template_registry.py`, and add a compile test in `backend/app/tests/test_backend.py`.
+2. **Add a new LLM Provider (Ollama, OpenAI, Anthropic)** — Implement the `LLMProvider` Protocol in `backend/app/services/llm/base.py` and wire it in `get_llm_provider()` inside `backend/app/api/deps.py`.
+3. **Improve German ATS Heuristics** — Enhance keyword/synonym matching, German umlaut normalization, and DACH CV checks in `backend/app/services/ats_scorer.py`.
 
 ## Pull Request Guidelines
 
