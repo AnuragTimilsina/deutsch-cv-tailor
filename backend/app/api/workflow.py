@@ -16,6 +16,7 @@ from app.renderers.latex_renderer import (
 )
 from app.renderers.template_registry import get_template_spec
 from app.schemas.ats import ATSScoreReport
+from app.schemas.cv import LayoutStyleOptions
 from app.schemas.workflow import (
     AnalyzeRequest,
     AnalyzeResponse,
@@ -33,6 +34,7 @@ from app.services.ats_scorer import run_ats_check
 from app.services.cv_tailor import tailor_cv_for_languages
 from app.services.gap_analyzer import analyze_job_and_gaps
 from app.services.gemini_client import GeminiService
+from app.services.photo_processor import render_framed_photo
 from app.storage.local_store import LocalStore
 
 router = APIRouter(prefix="/api", tags=["workflow"])
@@ -198,9 +200,22 @@ def tailor_cv(
     )
 
 
-def _photo_assets(store: LocalStore) -> dict[str, bytes] | None:
+def _photo_assets(
+    store: LocalStore,
+    layout_options: LayoutStyleOptions | None = None,
+) -> dict[str, bytes] | None:
     photo = store.get_profile_photo_bytes()
-    return {PROFILE_PHOTO_FILENAME: photo} if photo else None
+    if not photo:
+        return None
+    opts = layout_options or LayoutStyleOptions()
+    bg_hex = "#F3F6FA" if opts.template_id == "sidebar_modern" else "#FFFFFF"
+    framed = render_framed_photo(
+        photo,
+        shape=opts.photo_shape,
+        accent_hex=opts.accent_color,
+        bg_hex=bg_hex,
+    )
+    return {PROFILE_PHOTO_FILENAME: framed}
 
 
 @router.post("/render", response_model=RenderPreviewResponse)
@@ -241,7 +256,7 @@ def export_cv(
     if not payload.tailored_cvs:
         raise HTTPException(status_code=400, detail="No tailored CVs provided.")
 
-    assets = _photo_assets(store)
+    assets = _photo_assets(store, payload.layout_options)
     has_photo = assets is not None
 
     if payload.format == "zip":
@@ -353,7 +368,8 @@ def compile_custom_tex(
     store: LocalStore = Depends(get_store),
 ) -> Response:
     compiled = compile_latex_to_pdf(
-        payload.latex_source, assets=_photo_assets(store)
+        payload.latex_source,
+        assets=_photo_assets(store, payload.layout_options),
     )
     if not compiled.success or not compiled.pdf_bytes:
         raise HTTPException(
@@ -374,6 +390,9 @@ def compile_custom_tex(
         content=compiled.pdf_bytes,
         media_type="application/pdf",
         headers={
-            "Content-Disposition": f'inline; filename="cv_{payload.language}.pdf"'
+            "Content-Disposition": f'inline; filename="cv_{payload.language}.pdf"',
+            "X-Compile-Cached": "true" if compiled.cached else "false",
+            "X-Compile-Ms": str(compiled.duration_ms),
+            "X-Compile-Engine": compiled.compiler_used or "unknown",
         },
     )

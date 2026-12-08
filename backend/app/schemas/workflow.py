@@ -92,6 +92,7 @@ class CompileLatexRequest(BaseModel):
     application_id: Optional[str] = None
     language: Literal["de", "en"] = "de"
     latex_source: str = Field(min_length=10)
+    layout_options: LayoutStyleOptions = Field(default_factory=LayoutStyleOptions)
 
 
 class RenderPreviewRequest(BaseModel):

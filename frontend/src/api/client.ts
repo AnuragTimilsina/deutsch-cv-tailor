@@ -384,14 +384,22 @@ export class LatexCompileError extends Error {
   }
 }
 
+export interface CompileLatexResult {
+  blob: Blob;
+  cached: boolean;
+  durationMs: number;
+  engine: string;
+}
+
 export async function compileLatexBlob(
   payload: {
     application_id?: string;
     language: SingleLanguage;
     latex_source: string;
+    layout_options?: LayoutStyleOptions;
   },
   signal?: AbortSignal
-): Promise<Blob> {
+): Promise<CompileLatexResult> {
   const res = await fetch("/api/export/compile-tex", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -426,5 +434,9 @@ export async function compileLatexBlob(
     }
     throw new LatexCompileError(info);
   }
-  return await res.blob();
+  const blob = await res.blob();
+  const cached = res.headers.get("X-Compile-Cached") === "true";
+  const durationMs = Number(res.headers.get("X-Compile-Ms") || "0") || 0;
+  const engine = res.headers.get("X-Compile-Engine") || "tectonic";
+  return { blob, cached, durationMs, engine };
 }

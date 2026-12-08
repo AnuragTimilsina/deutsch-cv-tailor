@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import hashlib
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
+from threading import Lock
 from typing import Literal, Optional
 
 from jinja2 import Environment, FileSystemLoader
@@ -157,7 +161,6 @@ def render_cv_latex(
         and not has_photo
         and (opts.include_photo_placeholder or layout.include_photo)
     )
-    use_tikz_photo = show_real_photo and layout.photo_shape in ("rounded", "circle")
 
     return template.render(
         cv=cv,
@@ -171,10 +174,36 @@ def render_cv_latex(
         show_photo_box=show_real_photo or show_photo_placeholder,
         photo_shape=layout.photo_shape,
         photo_filename=PROFILE_PHOTO_FILENAME,
-        use_tikz_photo=use_tikz_photo,
         signature_place=sig_place,
         signature_date=sig_date,
     )
+
+
+_PDF_CACHE_MAX = 32
+_pdf_compile_cache: OrderedDict[str, tuple[bytes, str]] = OrderedDict()
+_pdf_cache_lock = Lock()
+
+
+def clear_pdf_compile_cache() -> None:
+    """Clear the in-memory compiled PDF cache (mainly for tests)."""
+    with _pdf_cache_lock:
+        _pdf_compile_cache.clear()
+
+
+def _build_compile_cache_key(
+    tex_source: str, assets: Optional[dict[str, bytes]]
+) -> str:
+    h = hashlib.sha256()
+    h.update(tex_source.encode("utf-8"))
+    if assets:
+        for name in sorted(assets.keys()):
+            data = assets[name]
+            if data:
+                h.update(b"\x00")
+                h.update(Path(name).name.encode("utf-8"))
+                h.update(b"\x00")
+                h.update(hashlib.sha256(data).digest())
+    return h.hexdigest()
 
 
 @dataclass
@@ -183,6 +212,8 @@ class CompileResult:
     compiler_used: Optional[str]
     log: str
     success: bool
+    cached: bool = False
+    duration_ms: int = 0
 
 
 def compile_latex_to_pdf(
@@ -192,9 +223,26 @@ def compile_latex_to_pdf(
 ) -> CompileResult:
     """Compile a LaTeX string directly into PDF bytes using tectonic or TeX Live.
 
-    Optional `assets` dict (e.g. {"profile_photo.jpg": jpeg_bytes}) is staged inside
-    the temporary compilation directory so relative \\includegraphics calls resolve cleanly.
+    Uses a thread-safe in-memory LRU cache keyed by SHA-256 of (tex_source, assets)
+    so switching back between layouts, colors, or languages returns instantaneously.
     """
+    t0 = time.perf_counter()
+    cache_key = _build_compile_cache_key(tex_source, assets)
+    with _pdf_cache_lock:
+        cached_entry = _pdf_compile_cache.get(cache_key)
+        if cached_entry is not None:
+            _pdf_compile_cache.move_to_end(cache_key)
+            pdf_bytes, compiler_used = cached_entry
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
+            return CompileResult(
+                pdf_bytes=pdf_bytes,
+                compiler_used=compiler_used,
+                log="Served from compiled PDF cache.",
+                success=True,
+                cached=True,
+                duration_ms=elapsed_ms,
+            )
+
     compiler_name, compiler_path = find_latex_compiler()
     if not compiler_name or not compiler_path:
         msg = "No LaTeX compiler found. Run scripts/setup_latex.sh to install tectonic."
@@ -240,17 +288,25 @@ def compile_latex_to_pdf(
                 check=False,
             )
             combined_log = ((proc.stdout or "") + "\n" + (proc.stderr or "")).strip()
+            elapsed_ms = int((time.perf_counter() - t0) * 1000)
             if proc.returncode == 0 and pdf_file.exists():
+                pdf_data = pdf_file.read_bytes()
+                with _pdf_cache_lock:
+                    _pdf_compile_cache[cache_key] = (pdf_data, compiler_name)
+                    while len(_pdf_compile_cache) > _PDF_CACHE_MAX:
+                        _pdf_compile_cache.popitem(last=False)
                 activity_log.add(
                     "info",
                     "latex",
-                    f"Compiled LaTeX to PDF successfully using {compiler_name}.",
+                    f"Compiled LaTeX to PDF successfully using {compiler_name} ({elapsed_ms} ms).",
                 )
                 return CompileResult(
-                    pdf_bytes=pdf_file.read_bytes(),
+                    pdf_bytes=pdf_data,
                     compiler_used=compiler_name,
                     log=combined_log,
                     success=True,
+                    cached=False,
+                    duration_ms=elapsed_ms,
                 )
             activity_log.add(
                 "error",
@@ -263,6 +319,7 @@ def compile_latex_to_pdf(
                 compiler_used=compiler_name,
                 log=combined_log or f"{compiler_name} exited with code {proc.returncode}",
                 success=False,
+                duration_ms=elapsed_ms,
             )
         except subprocess.TimeoutExpired:
             return CompileResult(
@@ -270,4 +327,5 @@ def compile_latex_to_pdf(
                 compiler_used=compiler_name,
                 log=f"LaTeX compilation timed out after {timeout_seconds}s.",
                 success=False,
+                duration_ms=int((time.perf_counter() - t0) * 1000),
             )

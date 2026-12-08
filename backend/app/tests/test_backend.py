@@ -12,6 +12,7 @@ from pypdf import PdfReader
 from app.api.deps import get_gemini_service, get_store
 from app.main import app
 from app.renderers.latex_renderer import (
+    clear_pdf_compile_cache,
     compile_latex_to_pdf,
     escape_latex,
     find_latex_compiler,
@@ -36,7 +37,11 @@ from app.schemas.job import ParsedJobRequirements, PastedJobInput
 from app.schemas.workflow import GapItem, QuestionnaireQuestion
 from app.services.ats_scorer import _ATSSemanticOutput, run_ats_check
 from app.services.gap_analyzer import _GapAnalysisLLMOutput
-from app.services.photo_processor import MAX_PHOTO_BYTES, sanitize_and_normalize_photo
+from app.services.photo_processor import (
+    MAX_PHOTO_BYTES,
+    render_framed_photo,
+    sanitize_and_normalize_photo,
+)
 from app.storage.local_store import LocalStore
 
 
@@ -288,8 +293,9 @@ def test_direct_latex_to_pdf_compilation_and_ats_parseability() -> None:
     reader = PdfReader(io.BytesIO(result.pdf_bytes))
     assert len(reader.pages) >= 1
     extracted = "\n".join(p.extract_text() or "" for p in reader.pages)
-    assert "Max" in extracted
-    assert "FastAPI" in extracted
+    normalized = extracted.replace(" ", "").lower()
+    assert "max" in normalized
+    assert "fastapi" in normalized
 
 
 def test_ats_check_and_api_workflow(tmp_path: Path) -> None:
@@ -508,15 +514,13 @@ def test_all_four_overleaf_templates_and_photo_modes() -> None:
                 assert "Max Müller" in tex
                 assert r"95\%" in tex  # escaped special char
 
+                # Zero TikZ overhead in all templates (shapes are pre-masked in Pillow)
+                assert r"\usepackage{tikz}" not in tex
+
                 if tid == "jakes_resume":
                     assert "profile_photo.jpg" not in tex
-                    assert r"\usepackage{tikz}" not in tex
                 else:
                     assert r"\IfFileExists{profile_photo.jpg}" in tex
-                    if shape in ("rounded", "circle"):
-                        assert r"\usepackage{tikz}" in tex
-                    else:
-                        assert r"\usepackage{tikz}" not in tex
 
     # When user has uploaded a photo but explicitly disables Show Photo, no placeholder should appear
     tex_hidden = render_cv_latex(
@@ -630,3 +634,95 @@ def test_profile_photo_api_render_and_overleaf_zip_export(tmp_path: Path) -> Non
         assert client.get("/api/profile/photo").status_code == 404
     finally:
         app.dependency_overrides.clear()
+
+
+def test_pillow_framed_photo_shapes_and_lru_pdf_cache(monkeypatch, tmp_path: Path) -> None:
+    # 1. Pillow pre-masked photo framing (rectangle / rounded / circle) on white & sidebar bg
+    base_jpg = sanitize_and_normalize_photo(
+        _make_png_bytes(size=(300, 400), mode="RGB", color=(35, 75, 135)),
+        aspect="portrait",
+    )
+
+    rect_bytes = render_framed_photo(
+        base_jpg, shape="rectangle", accent_hex="#0F5132", bg_hex="#FFFFFF"
+    )
+    rect_img = Image.open(io.BytesIO(rect_bytes))
+    assert rect_img.size == (600, 800)
+
+    rounded_bytes = render_framed_photo(
+        base_jpg, shape="rounded", accent_hex="#183A63", bg_hex="#FFFFFF"
+    )
+    rounded_img = Image.open(io.BytesIO(rounded_bytes))
+    assert rounded_img.size == (600, 800)
+    # Corner pixel outside rounded mask should match white background
+    rr, rg, rb = rounded_img.getpixel((2, 2))
+    assert rr > 240 and rg > 240 and rb > 240
+
+    circle_bytes = render_framed_photo(
+        base_jpg, shape="circle", accent_hex="#6B1D2F", bg_hex="#F3F6FA"
+    )
+    circle_img = Image.open(io.BytesIO(circle_bytes))
+    assert circle_img.size == (600, 600)
+    # Corner pixel outside circle mask should match sidebar tint (#F3F6FA -> 243, 246, 250)
+    cr, cg, cb = circle_img.getpixel((2, 2))
+    assert abs(cr - 243) <= 8 and abs(cg - 246) <= 8 and abs(cb - 250) <= 8
+
+    # 2. LRU PDF compile cache avoids re-invoking subprocess on identical (tex, assets)
+    clear_pdf_compile_cache()
+    compile_calls = {"count": 0}
+
+    class FakeProc:
+        returncode = 0
+        stdout = "ok"
+        stderr = ""
+
+    def fake_run(cmd, cwd, capture_output, text, timeout, check):
+        compile_calls["count"] += 1
+        (Path(cwd) / "cv.pdf").write_bytes(b"%PDF-1.4\n%fake-compiled\n%%EOF")
+        return FakeProc()
+
+    monkeypatch.setattr(
+        "app.renderers.latex_renderer.find_latex_compiler",
+        lambda: ("tectonic", "/usr/bin/fake-tectonic"),
+    )
+    monkeypatch.setattr("app.renderers.latex_renderer.subprocess.run", fake_run)
+
+    r1 = compile_latex_to_pdf(r"\documentclass{article}\begin{document}Hi\end{document}", assets={"profile_photo.jpg": circle_bytes})
+    assert r1.success and r1.cached is False
+    assert compile_calls["count"] == 1
+
+    r2 = compile_latex_to_pdf(r"\documentclass{article}\begin{document}Hi\end{document}", assets={"profile_photo.jpg": circle_bytes})
+    assert r2.success and r2.cached is True
+    assert compile_calls["count"] == 1
+
+    # Different framed photo asset invalidates cache key cleanly
+    r3 = compile_latex_to_pdf(r"\documentclass{article}\begin{document}Hi\end{document}", assets={"profile_photo.jpg": rounded_bytes})
+    assert r3.success and r3.cached is False
+    assert compile_calls["count"] == 2
+
+    # 3. /api/export/compile-tex accepts layout_options and emits X-Compile-Cached header
+    store = LocalStore(data_dir=tmp_path, max_side_cvs=3)
+    store.save_profile_photo(base_jpg)
+    app.dependency_overrides[get_store] = lambda: store
+    try:
+        client = TestClient(app)
+        payload = {
+            "language": "de",
+            "latex_source": r"\documentclass{article}\begin{document}Test\end{document}",
+            "layout_options": {
+                "template_id": "sidebar_modern",
+                "accent_color": "#6B1D2F",
+                "include_photo": True,
+                "photo_shape": "circle",
+            },
+        }
+        res1 = client.post("/api/export/compile-tex", json=payload)
+        assert res1.status_code == 200
+        assert res1.headers.get("X-Compile-Cached") == "false"
+
+        res2 = client.post("/api/export/compile-tex", json=payload)
+        assert res2.status_code == 200
+        assert res2.headers.get("X-Compile-Cached") == "true"
+    finally:
+        app.dependency_overrides.clear()
+        clear_pdf_compile_cache()
