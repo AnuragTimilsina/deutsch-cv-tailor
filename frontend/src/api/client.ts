@@ -16,6 +16,7 @@ import type {
   ParsedJobRequirements,
   PastedJobInput,
   ProfileBundle,
+  ProviderModelsResponse,
   QAMemoryEntry,
   QuestionnaireAnswer,
   RenderPreviewResponse,
@@ -648,4 +649,34 @@ export async function fetchOllamaModels(
     throw new Error(await extractResponseError(res, "Could not query Ollama"));
   }
   return (await res.json()) as OllamaModelsResponse;
+}
+
+export async function fetchProviderModels(
+  session: SessionLLMConfig,
+  refresh = false
+): Promise<ProviderModelsResponse> {
+  const params = new URLSearchParams();
+  params.set("provider", session.provider);
+  if (refresh) params.set("refresh", "true");
+  const baseUrl = (session.baseUrls[session.provider] || "").trim();
+  if (
+    baseUrl &&
+    (session.provider === "ollama" || session.provider === "openai_compatible")
+  ) {
+    params.set("base_url", baseUrl);
+  }
+  const res = await safeFetch(
+    apiUrl(`/api/llm/models?${params.toString()}`),
+    {
+      method: "GET",
+      headers: buildHeaders(session, false, false),
+    },
+    12_000
+  );
+  if (!res.ok) {
+    throw new Error(
+      await extractResponseError(res, "Could not fetch live models")
+    );
+  }
+  return (await res.json()) as ProviderModelsResponse;
 }

@@ -344,6 +344,14 @@ export interface OllamaModelsResponse {
   error?: string | null;
 }
 
+export interface ProviderModelsResponse {
+  reachable: boolean;
+  provider: LLMProviderId;
+  models: string[];
+  from_cache: boolean;
+  error?: string | null;
+}
+
 export interface ActivityLogEntry {
   id: string;
   timestamp: string;

@@ -9,7 +9,7 @@ import {
   Sparkles,
   XCircle,
 } from "lucide-react";
-import { fetchOllamaModels, testLLMConnection } from "../api/client";
+import { fetchProviderModels, testLLMConnection } from "../api/client";
 import type {
   HealthStatus,
   LLMProviderId,
@@ -163,9 +163,11 @@ export const SettingsModal: React.FC<Props> = ({
   const [testResult, setTestResult] = useState<LLMTestResult | null>(null);
   const [testError, setTestError] = useState<string | null>(null);
 
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [ollamaLoading, setOllamaLoading] = useState(false);
-  const [ollamaStatus, setOllamaStatus] = useState<string | null>(null);
+  const [liveModelsByProvider, setLiveModelsByProvider] = useState<
+    Partial<Record<LLMProviderId, string[]>>
+  >({});
+  const [modelsLoading, setModelsLoading] = useState(false);
+  const [modelsStatus, setModelsStatus] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -192,48 +194,56 @@ export const SettingsModal: React.FC<Props> = ({
     meta.defaultBaseUrl ||
     "";
 
-  const refreshOllama = async (urlOverride?: string) => {
-    setOllamaLoading(true);
-    setOllamaStatus(null);
+  const refreshLiveModels = async (
+    targetSession: SessionLLMConfig = session,
+    forceRefresh = true
+  ) => {
+    const pid = targetSession.provider || "gemini";
+    setModelsLoading(true);
+    setModelsStatus(null);
     try {
-      const res = await fetchOllamaModels(urlOverride ?? currentBaseUrl);
+      const res = await fetchProviderModels(targetSession, forceRefresh);
       if (res.reachable) {
-        setOllamaModels(res.models);
+        setLiveModelsByProvider((prev) => ({ ...prev, [pid]: res.models }));
         if (res.models.length > 0) {
-          setOllamaStatus(
-            `Found ${res.models.length} installed model(s) on ${res.base_url}.`
+          setModelsStatus(
+            `Loaded ${res.models.length} live model(s) from ${meta.shortLabel}${res.from_cache ? " (cached)" : ""}.`
           );
-          if (!res.models.includes(currentModel)) {
+          if (pid === "ollama" && !res.models.includes(currentModel)) {
             onChange({
-              ...session,
-              models: { ...session.models, ollama: res.models[0] },
+              ...targetSession,
+              models: { ...targetSession.models, ollama: res.models[0] },
             });
           }
         } else {
-          setOllamaStatus(
-            "Connected to Ollama, but no models are installed yet. Run `ollama pull llama3.1:8b`."
+          setModelsStatus(
+            pid === "ollama"
+              ? "Connected to Ollama, but no models are installed yet. Run `ollama pull llama3.1:8b`."
+              : `Connected to ${meta.shortLabel}, but no chat models were returned.`
           );
         }
       } else {
-        setOllamaModels([]);
-        setOllamaStatus(
+        setModelsStatus(
           res.error ||
-            "Ollama is not reachable. Start it with `ollama serve`."
+            (pid === "ollama"
+              ? "Ollama is not reachable. Start it with `ollama serve`."
+              : `Could not fetch live models from ${meta.shortLabel}.`)
         );
       }
     } catch (err) {
-      setOllamaModels([]);
-      setOllamaStatus(
-        err instanceof Error ? err.message : "Could not query Ollama."
+      setModelsStatus(
+        err instanceof Error ? err.message : "Could not fetch live models."
       );
     } finally {
-      setOllamaLoading(false);
+      setModelsLoading(false);
     }
   };
 
   useEffect(() => {
-    if (open && activeProvider === "ollama") {
-      void refreshOllama(currentBaseUrl);
+    if (!open) return;
+    setModelsStatus(null);
+    if (activeProvider === "ollama") {
+      void refreshLiveModels(session, false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, activeProvider]);
@@ -259,9 +269,10 @@ export const SettingsModal: React.FC<Props> = ({
     return envReady || hasSessionKey;
   };
 
+  const liveModels = liveModelsByProvider[activeProvider] || [];
   const presetOptions = Array.from(
     new Set([
-      ...(activeProvider === "ollama" ? ollamaModels : []),
+      ...liveModels,
       ...(envProvider?.preset_models || meta.presets),
     ])
   );
@@ -447,29 +458,8 @@ export const SettingsModal: React.FC<Props> = ({
                     });
                   }}
                 />
-                {activeProvider === "ollama" && (
-                  <button
-                    type="button"
-                    className="btn"
-                    disabled={ollamaLoading}
-                    onClick={() => void refreshOllama()}
-                    title="Fetch locally installed Ollama models"
-                  >
-                    <RefreshCw
-                      size={14}
-                      className={ollamaLoading ? "spin" : ""}
-                    />
-                    {ollamaLoading ? "Checking..." : "Refresh Models"}
-                  </button>
-                )}
               </div>
             </label>
-          )}
-
-          {activeProvider === "ollama" && ollamaStatus && (
-            <div className="muted" style={{ fontSize: "0.78rem", marginTop: -6 }}>
-              {ollamaStatus}
-            </div>
           )}
 
           {/* API Key Input (hidden for Ollama) */}
@@ -523,10 +513,30 @@ export const SettingsModal: React.FC<Props> = ({
             </label>
           )}
 
-          {/* Model Picker + Custom Model Entry */}
+          {/* Model Picker + Live Refresh + Custom Model Entry */}
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
             <label className="field">
-              Preset / Detected Models
+              <div className="row-between">
+                <span>
+                  {liveModels.length > 0
+                    ? `Live Models (${liveModels.length})`
+                    : "Preset / Live Models"}
+                </span>
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: "2px 7px", fontSize: "0.72rem" }}
+                  disabled={modelsLoading}
+                  onClick={() => void refreshLiveModels(session, true)}
+                  title={`Fetch latest available models directly from ${meta.shortLabel}`}
+                >
+                  <RefreshCw
+                    size={11}
+                    className={modelsLoading ? "spin" : ""}
+                  />
+                  {modelsLoading ? "Fetching..." : "Refresh Live"}
+                </button>
+              </div>
               <select
                 value={
                   presetOptions.includes(currentModel) ? currentModel : "__custom__"
@@ -575,6 +585,12 @@ export const SettingsModal: React.FC<Props> = ({
               />
             </label>
           </div>
+
+          {modelsStatus && (
+            <div className="muted" style={{ fontSize: "0.78rem", marginTop: -6 }}>
+              {modelsStatus}
+            </div>
+          )}
 
           {/* Capabilities & Privacy Badges */}
           <div

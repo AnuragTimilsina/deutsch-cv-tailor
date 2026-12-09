@@ -17,6 +17,7 @@ from app.services.llm.common import (
     parse_structured_output,
     validate_base_url,
 )
+from app.services.llm.discovery import discover_fallback_models
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -174,8 +175,11 @@ class OpenAICompatibleService:
         failure_summaries: list[str] = []
         self.last_fallback_notes = []
         deadline = time.monotonic() + self._deadline_seconds
+        dynamic_checked = False
+        idx = 0
 
-        for idx, candidate in enumerate(candidates):
+        while idx < len(candidates):
+            candidate = candidates[idx]
             remaining = deadline - time.monotonic()
             if remaining <= 2.0:
                 failure_summaries.append(f"{candidate}: skipped (deadline exceeded)")
@@ -202,6 +206,30 @@ class OpenAICompatibleService:
 
             reason = short_err or "unavailable"
             failure_summaries.append(f"{candidate}: {reason}")
+            # Lazily discover live cheaper-tier OpenAI models only when primary fails
+            if (
+                should_fallback
+                and self._provider_id == "openai"
+                and idx == 0
+                and not dynamic_checked
+                and (deadline - time.monotonic()) > 6.0
+            ):
+                dynamic_checked = True
+                discovered = discover_fallback_models(
+                    provider="openai",
+                    current_model=self._model,
+                    api_key=self._api_key,
+                    base_url=self._base_url,
+                    max_fallbacks=2,
+                )
+                if discovered:
+                    merged = [self._model] + [
+                        m for m in discovered if m != self._model
+                    ] + [
+                        m for m in candidates[1:] if m not in discovered and m != self._model
+                    ]
+                    candidates = merged[:4]
+
             next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
             activity_log.add(
                 "warning",
@@ -211,6 +239,7 @@ class OpenAICompatibleService:
             )
             if not should_fallback or not next_model:
                 break
+            idx += 1
 
         provider_label = "OpenAI" if self._provider_id == "openai" else "OpenAI-Compatible"
         breakdown = "; ".join(failure_summaries) if failure_summaries else "unknown error"

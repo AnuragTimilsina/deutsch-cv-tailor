@@ -56,6 +56,10 @@ from app.services.gap_analyzer import _GapAnalysisLLMOutput
 from app.services.gemini_client import GeminiService
 from app.services.llm.anthropic_client import AnthropicService
 from app.services.llm.common import LLMAPIError, LLMConfigurationError, validate_base_url
+from app.services.llm.discovery import (
+    clear_model_discovery_cache,
+    select_dynamic_fallbacks,
+)
 from app.services.llm.factory import create_llm_provider
 from app.services.llm.ollama_client import OllamaService, list_ollama_models
 from app.services.llm.openai_client import OpenAICompatibleService
@@ -1533,3 +1537,131 @@ def test_openai_and_anthropic_cross_model_fallback_and_auth_fail_fast(monkeypatc
         ant.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
     assert "claude-sonnet-4-20250514: 429 rate limit exceeded" in str(exc_info.value)
     assert "claude-3-5-haiku-latest: 529 overloaded" in str(exc_info.value)
+
+
+def test_live_model_discovery_and_automatic_future_model_fallback(monkeypatch) -> None:
+    clear_model_discovery_cache()
+
+    # 1. Dynamic fallback ranking automatically picks cheaper/newer future tiers (no hardcoding!)
+    assert select_dynamic_fallbacks(
+        provider="gemini",
+        current_model="gemini-5-pro",
+        available_models=["gemini-5-pro", "gemini-5-flash", "gemini-5-flash-lite", "gemini-4-pro"],
+    ) == ["gemini-5-flash-lite", "gemini-5-flash"]
+
+    assert select_dynamic_fallbacks(
+        provider="openai",
+        current_model="gpt-6",
+        available_models=["gpt-6", "gpt-6-mini", "gpt-6-nano", "gpt-5"],
+    ) == ["gpt-6-mini", "gpt-6-nano"]
+
+    ant_fb = select_dynamic_fallbacks(
+        provider="anthropic",
+        current_model="claude-5-sonnet",
+        available_models=["claude-5-opus", "claude-5-sonnet", "claude-5-haiku", "claude-4-sonnet"],
+    )
+    assert ant_fb == ["claude-5-haiku", "claude-4-sonnet"]
+    assert "claude-5-opus" not in ant_fb  # never falls UP to flagship opus
+
+    # 2. Live GET /api/llm/models filters out non-chat models & discovers future models
+    sample_json = _sample_cv().model_dump_json()
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+            self.reason_phrase = "OK" if status_code == 200 else "Error"
+
+        def json(self) -> dict:
+            return self._payload
+
+    class _DiscoveryClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str, **kwargs):
+            if "generativelanguage.googleapis.com" in url:
+                return _FakeResp(
+                    200,
+                    {
+                        "models": [
+                            {"name": "models/gemini-5-pro", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/gemini-5-flash-lite", "supportedGenerationMethods": ["generateContent"]},
+                            {"name": "models/text-embedding-004", "supportedGenerationMethods": ["embedContent"]},
+                        ]
+                    },
+                )
+            if url.endswith("/v1/models") and "anthropic" in url:
+                return _FakeResp(200, {"data": [{"id": "claude-5-sonnet"}, {"id": "claude-5-haiku"}]})
+            if url.endswith("/models"):
+                return _FakeResp(
+                    200,
+                    {
+                        "data": [
+                            {"id": "gpt-6"},
+                            {"id": "gpt-6-mini"},
+                            {"id": "gpt-6-nano"},
+                            {"id": "text-embedding-3-large"},
+                            {"id": "whisper-1"},
+                        ]
+                    },
+                )
+            raise AssertionError(f"Unexpected GET {url}")
+
+        def post(self, url: str, *, json: dict, **kwargs):  # noqa: A002
+            if json["model"] == "gpt-6":
+                return _FakeResp(429, {"error": {"message": "Rate limit exceeded"}})
+            if json["model"] == "gpt-6-mini":
+                return _FakeResp(
+                    200,
+                    {"model": "gpt-6-mini", "choices": [{"message": {"content": sample_json}}]},
+                )
+            raise AssertionError(f"Unexpected POST model: {json['model']}")
+
+    monkeypatch.setattr(httpx, "Client", _DiscoveryClient)
+
+    client = TestClient(app)
+    gem_models = client.get(
+        "/api/llm/models?provider=gemini&refresh=true",
+        headers={"X-LLM-Api-Key": "AIzaSyFakeDiscoveryKey1234567890"},
+    )
+    assert gem_models.status_code == 200
+    assert gem_models.json()["models"] == ["gemini-5-pro", "gemini-5-flash-lite"]
+
+    ant_models = client.get(
+        "/api/llm/models?provider=anthropic&refresh=true",
+        headers={"X-LLM-Api-Key": "sk-ant-fake-discovery"},
+    )
+    assert ant_models.status_code == 200
+    assert ant_models.json()["models"] == ["claude-5-sonnet", "claude-5-haiku"]
+
+    oa_models = client.get(
+        "/api/llm/models?provider=openai&refresh=true",
+        headers={"X-LLM-Api-Key": "sk-fake-discovery"},
+    )
+    assert oa_models.status_code == 200
+    assert "gpt-6-mini" in oa_models.json()["models"]
+    assert "text-embedding-3-large" not in oa_models.json()["models"]
+    assert "whisper-1" not in oa_models.json()["models"]
+
+    # 3. End-to-end: OpenAI with ZERO hardcoded fallback_models discovers gpt-6-mini dynamically on 429
+    clear_model_discovery_cache()
+    oa = OpenAICompatibleService(
+        api_key="sk-fake-discovery",
+        model="gpt-6",
+        provider_id="openai",
+        fallback_models=[],
+        max_retries=0,
+    )
+    res = oa.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert res.contact.full_name == "Max Müller"
+    assert oa.last_model_used == "gpt-6-mini"
+    assert any("gpt-6: 429 rate limit exceeded" in n for n in oa.last_fallback_notes)
+    clear_model_discovery_cache()

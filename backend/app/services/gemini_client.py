@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from app.services.activity_log import activity_log
 from app.services.llm.common import LLMAPIError, LLMConfigurationError
+from app.services.llm.discovery import discover_fallback_models
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -272,7 +273,10 @@ class GeminiService:
         deadline = time.monotonic() + deadline_seconds
 
         candidates = self._candidate_models()
-        for idx, candidate in enumerate(candidates):
+        dynamic_checked = False
+        idx = 0
+        while idx < len(candidates):
+            candidate = candidates[idx]
             remaining = deadline - time.monotonic()
             if remaining <= 2.0:
                 failure_summaries.append(f"{candidate}: skipped (deadline exceeded)")
@@ -302,6 +306,23 @@ class GeminiService:
                 short_reason = _summarize_gemini_error(exc, kind)
                 if kind in ("rate_limit", "transient", "not_found"):
                     failure_summaries.append(f"{candidate}: {short_reason}")
+                    # Lazily discover live cheaper-tier Gemini models only after primary fails
+                    if idx == 0 and not dynamic_checked and (deadline - time.monotonic()) > 6.0:
+                        dynamic_checked = True
+                        discovered = discover_fallback_models(
+                            provider="gemini",
+                            current_model=self._model,
+                            api_key=self._api_key,
+                            max_fallbacks=2,
+                        )
+                        if discovered:
+                            # Prefer live discovered models ahead of static fallbacks
+                            merged = [self._model] + [
+                                m for m in discovered if m not in (self._model,)
+                            ] + [
+                                m for m in candidates[1:] if m not in discovered and m != self._model
+                            ]
+                            candidates = merged[:4]
                     next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
                     activity_log.add(
                         "warning",
@@ -315,6 +336,7 @@ class GeminiService:
                         delay = min(1.5, 0.35 * (idx + 1) + random.uniform(0.05, 0.25))
                         if deadline - time.monotonic() > delay + 5.0:
                             time.sleep(delay)
+                    idx += 1
                     continue
                 activity_log.add(
                     "error",

@@ -23,8 +23,11 @@ from app.services.llm.common import (
     LLMConfigurationError,
     normalize_provider_id,
 )
+from app.services.llm.discovery import list_provider_models
 from app.services.llm.factory import (
+    get_provider_default_base_url,
     get_provider_default_model,
+    get_provider_env_key,
     get_providers_health,
     test_llm_connection,
 )
@@ -239,6 +242,54 @@ def test_llm_endpoint(
         model=model,
         base_url=base_url,
     )
+
+
+@app.get("/api/llm/models", tags=["llm"])
+def get_provider_models_endpoint(
+    provider: Optional[str] = None,
+    base_url: Optional[str] = None,
+    refresh: bool = False,
+    x_llm_provider: Optional[str] = Header(default=None, alias="X-LLM-Provider"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-Api-Key"),
+    x_llm_base_url: Optional[str] = Header(default=None, alias="X-LLM-Base-Url"),
+    x_gemini_api_key: Optional[str] = Header(default=None, alias="X-Gemini-Api-Key"),
+) -> dict[str, object]:
+    current_settings = get_settings()
+    pid = normalize_provider_id(provider or x_llm_provider or current_settings.llm_provider)
+    api_key = (
+        (x_llm_api_key or "").strip()
+        or (x_gemini_api_key or "").strip()
+        or get_provider_env_key(pid, current_settings)
+    )
+    resolved_base = (
+        (base_url or "").strip()
+        or (x_llm_base_url or "").strip()
+        or get_provider_default_base_url(pid, current_settings)
+    )
+    try:
+        models, from_cache = list_provider_models(
+            provider=pid,
+            api_key=api_key,
+            base_url=resolved_base,
+            use_cache=not refresh,
+        )
+        return {
+            "reachable": True,
+            "provider": pid,
+            "models": models,
+            "from_cache": from_cache,
+            "error": None,
+        }
+    except LLMConfigurationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LLMAPIError as exc:
+        return {
+            "reachable": False,
+            "provider": pid,
+            "models": [],
+            "from_cache": False,
+            "error": str(exc),
+        }
 
 
 @app.get("/api/llm/ollama-models", tags=["llm"])
