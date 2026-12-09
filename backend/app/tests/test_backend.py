@@ -55,7 +55,7 @@ from app.services.cv_tailor import verify_tailored_grounding
 from app.services.gap_analyzer import _GapAnalysisLLMOutput
 from app.services.gemini_client import GeminiService
 from app.services.llm.anthropic_client import AnthropicService
-from app.services.llm.common import LLMConfigurationError, validate_base_url
+from app.services.llm.common import LLMAPIError, LLMConfigurationError, validate_base_url
 from app.services.llm.factory import create_llm_provider
 from app.services.llm.ollama_client import OllamaService, list_ollama_models
 from app.services.llm.openai_client import OpenAICompatibleService
@@ -1426,3 +1426,110 @@ def test_multi_llm_api_health_test_and_ollama_endpoints(monkeypatch) -> None:
     assert "gemini-4-neon: 429 rate limit (not available on Free Tier)" in detail
     assert "gemini-3.5-flash-lite: 503 temporary high demand" in detail
     assert "gemini-4-hydrogen: request timed out" in detail
+
+
+def test_openai_and_anthropic_cross_model_fallback_and_auth_fail_fast(monkeypatch) -> None:
+    sample_json = _sample_cv().model_dump_json()
+    sample_dict = _sample_cv().model_dump()
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+            self.reason_phrase = "OK" if status_code == 200 else "Error"
+
+        def json(self) -> dict:
+            return self._payload
+
+    calls: list[str] = []
+
+    class _FallbackClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url: str, *, json: dict, **kwargs):  # noqa: A002
+            model = json["model"]
+            calls.append(model)
+            if url.endswith("/chat/completions"):
+                if model == "gpt-4.1":
+                    return _FakeResp(429, {"error": {"message": "Rate limit exceeded"}})
+                if model == "gpt-4.1-mini":
+                    return _FakeResp(
+                        200,
+                        {
+                            "model": "gpt-4.1-mini",
+                            "choices": [{"message": {"content": sample_json}}],
+                        },
+                    )
+                return _FakeResp(401, {"error": {"message": "Invalid API key"}})
+            if url.endswith("/v1/messages"):
+                if model == "claude-sonnet-4-20250514":
+                    return _FakeResp(529, {"error": {"message": "Overloaded"}})
+                if model == "claude-3-5-haiku-latest":
+                    return _FakeResp(
+                        200,
+                        {
+                            "model": "claude-3-5-haiku-latest",
+                            "content": [
+                                {"type": "tool_use", "name": "emit_result", "input": sample_dict}
+                            ],
+                        },
+                    )
+            raise AssertionError(f"Unexpected call: {url} {model}")
+
+    monkeypatch.setattr(httpx, "Client", _FallbackClient)
+
+    # 1. OpenAI falls back from gpt-4.1 (429) -> gpt-4.1-mini (200)
+    oa = OpenAICompatibleService(
+        api_key="sk-test",
+        model="gpt-4.1",
+        provider_id="openai",
+        max_retries=0,
+    )
+    res_oa = oa.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert res_oa.contact.full_name == "Max Müller"
+    assert oa.last_model_used == "gpt-4.1-mini"
+    assert any("gpt-4.1: 429 rate limit exceeded" in n for n in oa.last_fallback_notes)
+
+    # 2. OpenAI fails fast on 401 without trying fallback models
+    calls.clear()
+    oa_bad = OpenAICompatibleService(
+        api_key="sk-bad",
+        model="o4-mini",
+        provider_id="openai",
+        max_retries=0,
+    )
+    with pytest.raises(LLMConfigurationError, match="Authentication failed"):
+        oa_bad.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert calls == ["o4-mini"]
+
+    # 3. Anthropic falls back from claude-sonnet-4 (529) -> claude-3-5-haiku-latest (200)
+    ant = AnthropicService(
+        api_key="sk-ant-test",
+        model="claude-sonnet-4-20250514",
+        max_retries=0,
+    )
+    res_ant = ant.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert res_ant.contact.full_name == "Max Müller"
+    assert ant.last_model_used == "claude-3-5-haiku-latest"
+    assert any("529 overloaded" in n for n in ant.last_fallback_notes)
+
+    # 4. Anthropic surfaces complete per-model breakdown when all models fail
+    class _AllFailAnthropicClient(_FallbackClient):
+        def post(self, url: str, *, json: dict, **kwargs):  # noqa: A002
+            if json["model"] == "claude-sonnet-4-20250514":
+                return _FakeResp(429, {"error": {"message": "Rate limit"}})
+            return _FakeResp(529, {"error": {"message": "Overloaded"}})
+
+    monkeypatch.setattr(httpx, "Client", _AllFailAnthropicClient)
+    with pytest.raises(LLMAPIError) as exc_info:
+        ant.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert "claude-sonnet-4-20250514: 429 rate limit exceeded" in str(exc_info.value)
+    assert "claude-3-5-haiku-latest: 529 overloaded" in str(exc_info.value)

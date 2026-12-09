@@ -118,6 +118,7 @@ def create_llm_provider(
             model=resolved_model,
             base_url=PROVIDER_CATALOG["openai"].default_base_url,
             provider_id="openai",
+            fallback_models=settings.openai_fallback_models,
         )
 
     if pid == "anthropic":
@@ -125,6 +126,7 @@ def create_llm_provider(
             api_key=resolved_key,
             model=resolved_model,
             base_url=PROVIDER_CATALOG["anthropic"].default_base_url,
+            fallback_models=settings.anthropic_fallback_models,
         )
 
     if pid == "ollama":
@@ -223,9 +225,10 @@ def test_llm_connection(
             "detail": detail,
         }
 
-    # For HTTP adapters, tighten timeout & disable long retry loops during connection test
+    # For HTTP adapters, tighten timeout/deadline & disable long retry loops during connection test
     if isinstance(llm, (OpenAICompatibleService, AnthropicService)):
-        llm._timeout = 15.0
+        llm._timeout = 10.0
+        llm._deadline_seconds = 22.0
         llm._max_retries = 0
 
     llm.generate_structured(
@@ -236,10 +239,19 @@ def test_llm_connection(
     )
     elapsed_ms = int((time.perf_counter() - t0) * 1000)
     used_model = getattr(llm, "last_model_used", None) or llm.model
+    fallback_notes = getattr(llm, "last_fallback_notes", None) or []
+    if fallback_notes:
+        notes = "; ".join(fallback_notes)
+        detail = (
+            f"Connected via fallback {used_model} in {elapsed_ms} ms "
+            f"(primary unavailable — {notes})."
+        )
+    else:
+        detail = f"Connected to {PROVIDER_CATALOG[pid].label} ({used_model}) in {elapsed_ms} ms."
     return {
         "ok": True,
         "provider": pid,
         "model": used_model,
         "latency_ms": elapsed_ms,
-        "detail": f"Connected to {PROVIDER_CATALOG[pid].label} ({used_model}) in {elapsed_ms} ms.",
+        "detail": detail,
     }

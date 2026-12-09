@@ -3,6 +3,7 @@ from __future__ import annotations
 import base64
 import random
 import time
+from collections.abc import Callable
 from typing import Any, Optional, TypeVar
 
 import httpx
@@ -19,11 +20,15 @@ from app.services.llm.common import (
 T = TypeVar("T", bound=BaseModel)
 
 _ANTHROPIC_VERSION = "2023-06-01"
+ANTHROPIC_DEFAULT_FALLBACKS = [
+    "claude-3-5-haiku-latest",
+]
 _RETRYABLE_STATUSES = {429, 500, 502, 503, 504, 529}
+_FALLBACK_STATUSES = {404, 429, 500, 502, 503, 504, 529}
 
 
 class AnthropicService:
-    """Adapter for Anthropic Claude Messages API with forced-tool structured output & native PDF support."""
+    """Adapter for Anthropic Claude Messages API with forced-tool structured output, native PDF & cheaper-tier fallback."""
 
     def __init__(
         self,
@@ -31,15 +36,24 @@ class AnthropicService:
         api_key: Optional[str],
         model: str = "claude-sonnet-4-20250514",
         base_url: str = "https://api.anthropic.com",
+        fallback_models: Optional[list[str]] = None,
         timeout_seconds: float = 90.0,
+        deadline_seconds: float = 120.0,
         max_retries: int = 2,
     ) -> None:
         self._api_key = (api_key or "").strip() or None
         self._model = model.strip()
         self._base_url = validate_base_url(base_url, allow_local=False)
+        self._fallback_models = (
+            list(fallback_models)
+            if fallback_models is not None
+            else list(ANTHROPIC_DEFAULT_FALLBACKS)
+        )
         self._timeout = timeout_seconds
+        self._deadline_seconds = deadline_seconds
         self._max_retries = max_retries
         self.last_model_used: Optional[str] = None
+        self.last_fallback_notes: list[str] = []
 
     @property
     def api_key(self) -> Optional[str]:
@@ -49,6 +63,14 @@ class AnthropicService:
     def model(self) -> str:
         return self._model
 
+    def _candidate_models(self) -> list[str]:
+        deduped: list[str] = []
+        for m in [self._model, *self._fallback_models]:
+            cleaned = (m or "").strip()
+            if cleaned and cleaned not in deduped:
+                deduped.append(cleaned)
+        return deduped
+
     def _require_key(self) -> str:
         if not self._api_key:
             raise LLMConfigurationError(
@@ -56,61 +78,127 @@ class AnthropicService:
             )
         return self._api_key
 
-    def _post_messages(self, payload: dict[str, Any]) -> dict[str, Any]:
-        api_key = self._require_key()
+    def _post_messages_for_model(
+        self,
+        *,
+        client: httpx.Client,
+        model: str,
+        headers: dict[str, str],
+        payload: dict[str, Any],
+    ) -> tuple[Optional[dict[str, Any]], Optional[str], bool]:
         url = f"{self._base_url}/v1/messages"
+
+        for attempt in range(self._max_retries + 1):
+            try:
+                resp = client.post(url, headers=headers, json=payload)
+            except httpx.TimeoutException:
+                if attempt < self._max_retries:
+                    time.sleep(0.5 * (2**attempt) + random.uniform(0.0, 0.3))
+                    continue
+                return None, "request timed out", True
+            except httpx.HTTPError as exc:
+                raise LLMAPIError(f"Could not reach Anthropic API: {exc}") from exc
+
+            if resp.status_code == 200:
+                try:
+                    return resp.json(), None, False
+                except ValueError as exc:
+                    raise LLMAPIError("Anthropic returned non-JSON HTTP 200 payload.") from exc
+
+            detail = _extract_anthropic_error(resp)
+            if resp.status_code in (401, 403):
+                raise LLMConfigurationError(
+                    f"Authentication failed for Anthropic ({resp.status_code}): {detail}"
+                )
+
+            short_reason = _summarize_anthropic_error(resp.status_code, detail)
+            if resp.status_code in _RETRYABLE_STATUSES and attempt < self._max_retries:
+                delay = 0.6 * (2**attempt) + random.uniform(0.0, 0.4)
+                activity_log.add(
+                    "warning",
+                    "anthropic",
+                    f"Anthropic ({model}) returned {resp.status_code} — retrying in {delay:.1f}s.",
+                    detail,
+                )
+                time.sleep(delay)
+                continue
+
+            if resp.status_code in _FALLBACK_STATUSES:
+                return None, short_reason, True
+
+            raise LLMAPIError(
+                f"Anthropic error ({resp.status_code}) for model '{model}': {detail}"
+            )
+
+        return None, "request failed after retries", True
+
+    def _post_messages(
+        self, payload_builder: Callable[[str], dict[str, Any]]
+    ) -> tuple[dict[str, Any], str]:
+        api_key = self._require_key()
         headers = {
             "Content-Type": "application/json",
             "x-api-key": api_key,
             "anthropic-version": _ANTHROPIC_VERSION,
         }
+        candidates = self._candidate_models()
+        failure_summaries: list[str] = []
+        self.last_fallback_notes = []
+        deadline = time.monotonic() + self._deadline_seconds
 
-        with httpx.Client(timeout=self._timeout) as client:
-            for attempt in range(self._max_retries + 1):
-                try:
-                    resp = client.post(url, headers=headers, json=payload)
-                except httpx.TimeoutException as exc:
-                    if attempt < self._max_retries:
-                        time.sleep(0.5 * (2**attempt) + random.uniform(0, 0.3))
-                        continue
-                    raise LLMAPIError(
-                        f"Anthropic request timed out after {self._timeout:.0f}s."
-                    ) from exc
-                except httpx.HTTPError as exc:
-                    raise LLMAPIError(f"Could not reach Anthropic API: {exc}") from exc
+        for idx, candidate in enumerate(candidates):
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                failure_summaries.append(f"{candidate}: skipped (deadline exceeded)")
+                break
+            call_timeout = min(self._timeout, max(5.0, remaining))
+            payload = payload_builder(candidate)
 
-                if resp.status_code == 200:
-                    try:
-                        return resp.json()
-                    except ValueError as exc:
-                        raise LLMAPIError("Anthropic returned non-JSON HTTP 200 payload.") from exc
-
-                detail = _extract_anthropic_error(resp)
-                if resp.status_code in (401, 403):
-                    raise LLMConfigurationError(
-                        f"Authentication failed for Anthropic ({resp.status_code}): {detail}"
-                    )
-                if resp.status_code in _RETRYABLE_STATUSES and attempt < self._max_retries:
-                    delay = 0.6 * (2**attempt) + random.uniform(0.0, 0.4)
-                    activity_log.add(
-                        "warning",
-                        "anthropic",
-                        f"Anthropic returned {resp.status_code} — retrying in {delay:.1f}s.",
-                        detail,
-                    )
-                    time.sleep(delay)
-                    continue
-
-                raise LLMAPIError(
-                    f"Anthropic error ({resp.status_code}) for model '{self._model}': {detail}"
+            with httpx.Client(timeout=call_timeout) as client:
+                data, short_err, should_fallback = self._post_messages_for_model(
+                    client=client,
+                    model=candidate,
+                    headers=headers,
+                    payload=payload,
                 )
 
-        raise LLMAPIError("Anthropic request failed after retries.")
+            if data is not None:
+                if idx > 0:
+                    self.last_fallback_notes = list(failure_summaries)
+                    activity_log.add(
+                        "info",
+                        "anthropic",
+                        f"Succeeded using fallback model {candidate}.",
+                    )
+                return data, candidate
+
+            reason = short_err or "unavailable"
+            failure_summaries.append(f"{candidate}: {reason}")
+            next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
+            activity_log.add(
+                "warning",
+                "anthropic",
+                f"Model {candidate} unavailable ({reason})"
+                + (f" — falling back to {next_model}." if (next_model and should_fallback) else "."),
+            )
+            if not should_fallback or not next_model:
+                break
+
+        breakdown = "; ".join(failure_summaries) if failure_summaries else "unknown error"
+        activity_log.add(
+            "error",
+            "anthropic",
+            f"All candidate models failed ({', '.join(candidates)}).",
+            breakdown,
+        )
+        raise LLMAPIError(
+            f"Anthropic unavailable — {breakdown}. Try again shortly or switch models/providers."
+        )
 
     def _validate_tool_or_text_response(
-        self, data: dict[str, Any], response_model: type[T]
+        self, data: dict[str, Any], used_candidate: str, response_model: type[T]
     ) -> T:
-        self.last_model_used = str(data.get("model") or self._model)
+        self.last_model_used = str(data.get("model") or used_candidate)
         blocks = data.get("content") or []
         for block in blocks:
             if isinstance(block, dict) and block.get("type") == "tool_use":
@@ -138,24 +226,27 @@ class AnthropicService:
         temperature: float = 0.2,
     ) -> T:
         schema = response_model.model_json_schema()
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "max_tokens": 8192,
-            "temperature": temperature,
-            "system": system_instruction,
-            "messages": [{"role": "user", "content": prompt}],
-            "tools": [
-                {
-                    "name": "emit_result",
-                    "description": f"Return the structured {response_model.__name__} JSON result.",
-                    "input_schema": schema,
-                }
-            ],
-            "tool_choice": {"type": "tool", "name": "emit_result"},
-        }
-        data = self._post_messages(payload)
+
+        def _build(model_name: str) -> dict[str, Any]:
+            return {
+                "model": model_name,
+                "max_tokens": 8192,
+                "temperature": temperature,
+                "system": system_instruction,
+                "messages": [{"role": "user", "content": prompt}],
+                "tools": [
+                    {
+                        "name": "emit_result",
+                        "description": f"Return the structured {response_model.__name__} JSON result.",
+                        "input_schema": schema,
+                    }
+                ],
+                "tool_choice": {"type": "tool", "name": "emit_result"},
+            }
+
+        data, used_candidate = self._post_messages(_build)
         try:
-            return self._validate_tool_or_text_response(data, response_model)
+            return self._validate_tool_or_text_response(data, used_candidate, response_model)
         except Exception as exc:
             raise LLMAPIError(
                 f"Anthropic returned invalid structured output for {response_model.__name__}: {exc}"
@@ -172,39 +263,42 @@ class AnthropicService:
     ) -> T:
         b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
         schema = response_model.model_json_schema()
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "max_tokens": 8192,
-            "temperature": temperature,
-            "system": system_instruction,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "document",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "application/pdf",
-                                "data": b64_pdf,
+
+        def _build(model_name: str) -> dict[str, Any]:
+            return {
+                "model": model_name,
+                "max_tokens": 8192,
+                "temperature": temperature,
+                "system": system_instruction,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "document",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "application/pdf",
+                                    "data": b64_pdf,
+                                },
                             },
-                        },
-                        {"type": "text", "text": prompt},
-                    ],
-                }
-            ],
-            "tools": [
-                {
-                    "name": "emit_result",
-                    "description": f"Return the structured {response_model.__name__} JSON result.",
-                    "input_schema": schema,
-                }
-            ],
-            "tool_choice": {"type": "tool", "name": "emit_result"},
-        }
-        data = self._post_messages(payload)
+                            {"type": "text", "text": prompt},
+                        ],
+                    }
+                ],
+                "tools": [
+                    {
+                        "name": "emit_result",
+                        "description": f"Return the structured {response_model.__name__} JSON result.",
+                        "input_schema": schema,
+                    }
+                ],
+                "tool_choice": {"type": "tool", "name": "emit_result"},
+            }
+
+        data, used_candidate = self._post_messages(_build)
         try:
-            return self._validate_tool_or_text_response(data, response_model)
+            return self._validate_tool_or_text_response(data, used_candidate, response_model)
         except Exception as exc:
             raise LLMAPIError(
                 f"Anthropic returned invalid PDF structured output for {response_model.__name__}: {exc}"
@@ -212,37 +306,40 @@ class AnthropicService:
 
     def extract_text_from_pdf(self, pdf_bytes: bytes) -> str:
         b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "max_tokens": 8192,
-            "temperature": 0.0,
-            "system": (
-                "You are a precise CV document transcriber. Extract all readable text, "
-                "contact info, dates, roles, bullets, skills, and education cleanly in plain text. "
-                "Never invent information not visible in the document."
-            ),
-            "messages": [
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "document",
-                            "source": {
-                                "type": "base64",
-                                "media_type": "application/pdf",
-                                "data": b64_pdf,
+
+        def _build(model_name: str) -> dict[str, Any]:
+            return {
+                "model": model_name,
+                "max_tokens": 8192,
+                "temperature": 0.0,
+                "system": (
+                    "You are a precise CV document transcriber. Extract all readable text, "
+                    "contact info, dates, roles, bullets, skills, and education cleanly in plain text. "
+                    "Never invent information not visible in the document."
+                ),
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "document",
+                                "source": {
+                                    "type": "base64",
+                                    "media_type": "application/pdf",
+                                    "data": b64_pdf,
+                                },
                             },
-                        },
-                        {
-                            "type": "text",
-                            "text": "Transcribe the complete text of this CV/resume document verbatim in clean plain text.",
-                        },
-                    ],
-                }
-            ],
-        }
-        data = self._post_messages(payload)
-        self.last_model_used = str(data.get("model") or self._model)
+                            {
+                                "type": "text",
+                                "text": "Transcribe the complete text of this CV/resume document verbatim in clean plain text.",
+                            },
+                        ],
+                    }
+                ],
+            }
+
+        data, used_candidate = self._post_messages(_build)
+        self.last_model_used = str(data.get("model") or used_candidate)
         blocks = data.get("content") or []
         text = "\n".join(
             block.get("text", "")
@@ -252,6 +349,18 @@ class AnthropicService:
         if not text:
             raise LLMAPIError("Anthropic returned an empty transcription for the uploaded PDF.")
         return text
+
+
+def _summarize_anthropic_error(status_code: int, detail: str) -> str:
+    if status_code == 429:
+        return "429 rate limit exceeded"
+    if status_code == 529:
+        return "529 overloaded / high demand"
+    if status_code == 404:
+        return "404 model not found"
+    if status_code in (500, 502, 503, 504):
+        return f"{status_code} temporary upstream error"
+    return f"HTTP {status_code}: {detail[:120]}"
 
 
 def _extract_anthropic_error(resp: httpx.Response) -> str:

@@ -4,6 +4,7 @@ import base64
 import json
 import random
 import time
+from collections.abc import Callable
 from typing import Any, Literal, Optional, TypeVar
 
 import httpx
@@ -19,7 +20,12 @@ from app.services.llm.common import (
 
 T = TypeVar("T", bound=BaseModel)
 
+OPENAI_DEFAULT_FALLBACKS = [
+    "gpt-4.1-mini",
+    "gpt-4o-mini",
+]
 _RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+_FALLBACK_STATUSES = {404, 429, 500, 502, 503, 504}
 
 
 class OpenAICompatibleService:
@@ -32,16 +38,28 @@ class OpenAICompatibleService:
         model: str,
         base_url: str = "https://api.openai.com/v1",
         provider_id: Literal["openai", "openai_compatible"] = "openai",
+        fallback_models: Optional[list[str]] = None,
         timeout_seconds: float = 90.0,
+        deadline_seconds: float = 120.0,
         max_retries: int = 2,
     ) -> None:
         self._api_key = (api_key or "").strip() or None
         self._model = model.strip()
         self._provider_id: Literal["openai", "openai_compatible"] = provider_id
-        self._base_url = validate_base_url(base_url, allow_local=(provider_id == "openai_compatible"))
+        self._base_url = validate_base_url(
+            base_url, allow_local=(provider_id == "openai_compatible")
+        )
+        if fallback_models is not None:
+            self._fallback_models = list(fallback_models)
+        elif provider_id == "openai":
+            self._fallback_models = list(OPENAI_DEFAULT_FALLBACKS)
+        else:
+            self._fallback_models = []
         self._timeout = timeout_seconds
+        self._deadline_seconds = deadline_seconds
         self._max_retries = max_retries
         self.last_model_used: Optional[str] = None
+        self.last_fallback_notes: list[str] = []
 
     @property
     def api_key(self) -> Optional[str]:
@@ -54,6 +72,14 @@ class OpenAICompatibleService:
     @property
     def base_url(self) -> str:
         return self._base_url
+
+    def _candidate_models(self) -> list[str]:
+        deduped: list[str] = []
+        for m in [self._model, *self._fallback_models]:
+            cleaned = (m or "").strip()
+            if cleaned and cleaned not in deduped:
+                deduped.append(cleaned)
+        return deduped
 
     def _require_key_if_needed(self) -> None:
         if self._provider_id == "openai" and not self._api_key:
@@ -70,60 +96,133 @@ class OpenAICompatibleService:
             headers["X-Title"] = "Deutsch CV Tailor"
         return headers
 
-    def _post_chat(self, payload: dict[str, Any]) -> dict[str, Any]:
+    def _post_chat_for_model(
+        self,
+        *,
+        client: httpx.Client,
+        model: str,
+        payload: dict[str, Any],
+    ) -> tuple[Optional[dict[str, Any]], Optional[str], bool]:
+        """Try one candidate model with retries.
+
+        Returns `(data, short_error, should_fallback)`.
+        Raises immediately on auth (401/403) or non-fallback fatal errors.
+        """
         url = f"{self._base_url}/chat/completions"
-        last_err: Optional[str] = None
+        current_payload = dict(payload)
 
-        with httpx.Client(timeout=self._timeout) as client:
-            for attempt in range(self._max_retries + 1):
-                try:
-                    resp = client.post(url, headers=self._headers(), json=payload)
-                except httpx.TimeoutException as exc:
-                    last_err = f"Request timed out after {self._timeout:.0f}s."
-                    if attempt < self._max_retries:
-                        time.sleep(0.5 * (2**attempt) + random.uniform(0, 0.3))
-                        continue
-                    raise LLMAPIError(
-                        f"{self._provider_id} request failed: {last_err}"
-                    ) from exc
-                except httpx.HTTPError as exc:
-                    raise LLMAPIError(
-                        f"Could not reach {self._provider_id} endpoint ({self._base_url}): {exc}"
-                    ) from exc
-
-                if resp.status_code == 200:
-                    try:
-                        return resp.json()
-                    except ValueError as exc:
-                        raise LLMAPIError(
-                            f"{self._provider_id} returned non-JSON HTTP 200 payload."
-                        ) from exc
-
-                detail = _extract_error_detail(resp)
-                if resp.status_code in (401, 403):
-                    raise LLMConfigurationError(
-                        f"Authentication failed for {self._provider_id} ({resp.status_code}): {detail}"
-                    )
-                if resp.status_code == 400 and "response_format" in detail.lower() and "response_format" in payload:
-                    # Some OpenAI-compatible servers don't support json_object mode — retry cleanly without it
-                    payload = {k: v for k, v in payload.items() if k != "response_format"}
+        for attempt in range(self._max_retries + 1):
+            try:
+                resp = client.post(url, headers=self._headers(), json=current_payload)
+            except httpx.TimeoutException:
+                if attempt < self._max_retries:
+                    time.sleep(0.5 * (2**attempt) + random.uniform(0.0, 0.3))
                     continue
-                if resp.status_code in _RETRYABLE_STATUSES and attempt < self._max_retries:
-                    delay = 0.6 * (2**attempt) + random.uniform(0.0, 0.4)
-                    activity_log.add(
-                        "warning",
-                        self._provider_id,
-                        f"{self._provider_id} returned {resp.status_code} — retrying in {delay:.1f}s.",
-                        detail,
-                    )
-                    time.sleep(delay)
-                    continue
-
+                return None, "request timed out", True
+            except httpx.HTTPError as exc:
                 raise LLMAPIError(
-                    f"{self._provider_id} error ({resp.status_code}) for model '{self._model}': {detail}"
+                    f"Could not reach {self._provider_id} endpoint ({self._base_url}): {exc}"
+                ) from exc
+
+            if resp.status_code == 200:
+                try:
+                    return resp.json(), None, False
+                except ValueError as exc:
+                    raise LLMAPIError(
+                        f"{self._provider_id} returned non-JSON HTTP 200 payload."
+                    ) from exc
+
+            detail = _extract_error_detail(resp)
+            if resp.status_code in (401, 403):
+                raise LLMConfigurationError(
+                    f"Authentication failed for {self._provider_id} ({resp.status_code}): {detail}"
+                )
+            if (
+                resp.status_code == 400
+                and "response_format" in detail.lower()
+                and "response_format" in current_payload
+            ):
+                # Some OpenAI-compatible servers don't support json_object mode — retry cleanly without it
+                current_payload = {k: v for k, v in current_payload.items() if k != "response_format"}
+                continue
+
+            short_reason = _summarize_openai_error(resp.status_code, detail)
+            if resp.status_code in _RETRYABLE_STATUSES and attempt < self._max_retries:
+                delay = 0.6 * (2**attempt) + random.uniform(0.0, 0.4)
+                activity_log.add(
+                    "warning",
+                    self._provider_id,
+                    f"{self._provider_id} ({model}) returned {resp.status_code} — retrying in {delay:.1f}s.",
+                    detail,
+                )
+                time.sleep(delay)
+                continue
+
+            if resp.status_code in _FALLBACK_STATUSES:
+                return None, short_reason, True
+
+            raise LLMAPIError(
+                f"{self._provider_id} error ({resp.status_code}) for model '{model}': {detail}"
+            )
+
+        return None, "request failed after retries", True
+
+    def _post_chat(
+        self, payload_builder: Callable[[str], dict[str, Any]]
+    ) -> tuple[dict[str, Any], str]:
+        candidates = self._candidate_models()
+        failure_summaries: list[str] = []
+        self.last_fallback_notes = []
+        deadline = time.monotonic() + self._deadline_seconds
+
+        for idx, candidate in enumerate(candidates):
+            remaining = deadline - time.monotonic()
+            if remaining <= 2.0:
+                failure_summaries.append(f"{candidate}: skipped (deadline exceeded)")
+                break
+            call_timeout = min(self._timeout, max(5.0, remaining))
+            payload = payload_builder(candidate)
+
+            with httpx.Client(timeout=call_timeout) as client:
+                data, short_err, should_fallback = self._post_chat_for_model(
+                    client=client,
+                    model=candidate,
+                    payload=payload,
                 )
 
-        raise LLMAPIError(f"{self._provider_id} request failed: {last_err or 'unknown error'}")
+            if data is not None:
+                if idx > 0:
+                    self.last_fallback_notes = list(failure_summaries)
+                    activity_log.add(
+                        "info",
+                        self._provider_id,
+                        f"Succeeded using fallback model {candidate}.",
+                    )
+                return data, candidate
+
+            reason = short_err or "unavailable"
+            failure_summaries.append(f"{candidate}: {reason}")
+            next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
+            activity_log.add(
+                "warning",
+                self._provider_id,
+                f"Model {candidate} unavailable ({reason})"
+                + (f" — falling back to {next_model}." if (next_model and should_fallback) else "."),
+            )
+            if not should_fallback or not next_model:
+                break
+
+        provider_label = "OpenAI" if self._provider_id == "openai" else "OpenAI-Compatible"
+        breakdown = "; ".join(failure_summaries) if failure_summaries else "unknown error"
+        activity_log.add(
+            "error",
+            self._provider_id,
+            f"All candidate models failed ({', '.join(candidates)}).",
+            breakdown,
+        )
+        raise LLMAPIError(
+            f"{provider_label} unavailable — {breakdown}. Try again shortly or switch models/providers."
+        )
 
     def _extract_message_text(self, data: dict[str, Any]) -> str:
         choices = data.get("choices") or []
@@ -157,21 +256,23 @@ class OpenAICompatibleService:
             "CRITICAL OUTPUT FORMAT: Return ONLY a single valid JSON object conforming strictly "
             f"to this JSON Schema (no markdown fences, no commentary):\n{schema_str}"
         )
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "messages": [
-                {"role": "system", "content": sys_msg},
-                {"role": "user", "content": prompt},
-            ],
-            "response_format": {"type": "json_object"},
-        }
-        # OpenAI reasoning models (o1/o3/o4) reject custom temperature values
-        if not _is_reasoning_model(self._model):
-            payload["temperature"] = temperature
 
-        data = self._post_chat(payload)
+        def _build(model_name: str) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "model": model_name,
+                "messages": [
+                    {"role": "system", "content": sys_msg},
+                    {"role": "user", "content": prompt},
+                ],
+                "response_format": {"type": "json_object"},
+            }
+            if not _is_reasoning_model(model_name):
+                payload["temperature"] = temperature
+            return payload
+
+        data, used_candidate = self._post_chat(_build)
         raw_text = self._extract_message_text(data)
-        self.last_model_used = str(data.get("model") or self._model)
+        self.last_model_used = str(data.get("model") or used_candidate)
         try:
             return parse_structured_output(raw_text, response_model)
         except Exception as exc:
@@ -201,32 +302,35 @@ class OpenAICompatibleService:
             "CRITICAL OUTPUT FORMAT: Return ONLY a single valid JSON object conforming strictly "
             f"to this JSON Schema (no markdown fences, no commentary):\n{schema_str}"
         )
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "messages": [
-                {"role": "system", "content": sys_msg},
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "file",
-                            "file": {
-                                "filename": "cv.pdf",
-                                "file_data": f"data:application/pdf;base64,{b64_pdf}",
-                            },
-                        },
-                        {"type": "text", "text": prompt},
-                    ],
-                },
-            ],
-            "response_format": {"type": "json_object"},
-        }
-        if not _is_reasoning_model(self._model):
-            payload["temperature"] = temperature
 
-        data = self._post_chat(payload)
+        def _build(model_name: str) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "model": model_name,
+                "messages": [
+                    {"role": "system", "content": sys_msg},
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "file",
+                                "file": {
+                                    "filename": "cv.pdf",
+                                    "file_data": f"data:application/pdf;base64,{b64_pdf}",
+                                },
+                            },
+                            {"type": "text", "text": prompt},
+                        ],
+                    },
+                ],
+                "response_format": {"type": "json_object"},
+            }
+            if not _is_reasoning_model(model_name):
+                payload["temperature"] = temperature
+            return payload
+
+        data, used_candidate = self._post_chat(_build)
         raw_text = self._extract_message_text(data)
-        self.last_model_used = str(data.get("model") or self._model)
+        self.last_model_used = str(data.get("model") or used_candidate)
         try:
             return parse_structured_output(raw_text, response_model)
         except Exception as exc:
@@ -242,39 +346,43 @@ class OpenAICompatibleService:
             )
         self._require_key_if_needed()
         b64_pdf = base64.b64encode(pdf_bytes).decode("ascii")
-        payload: dict[str, Any] = {
-            "model": self._model,
-            "messages": [
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a precise CV document transcriber. Extract all readable text, "
-                        "contact info, dates, roles, bullets, skills, and education cleanly in plain text. "
-                        "Never invent information not visible in the document."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "file",
-                            "file": {
-                                "filename": "cv.pdf",
-                                "file_data": f"data:application/pdf;base64,{b64_pdf}",
+
+        def _build(model_name: str) -> dict[str, Any]:
+            payload: dict[str, Any] = {
+                "model": model_name,
+                "messages": [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You are a precise CV document transcriber. Extract all readable text, "
+                            "contact info, dates, roles, bullets, skills, and education cleanly in plain text. "
+                            "Never invent information not visible in the document."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": [
+                            {
+                                "type": "file",
+                                "file": {
+                                    "filename": "cv.pdf",
+                                    "file_data": f"data:application/pdf;base64,{b64_pdf}",
+                                },
                             },
-                        },
-                        {
-                            "type": "text",
-                            "text": "Transcribe the complete text of this CV/resume document verbatim in clean plain text.",
-                        },
-                    ],
-                },
-            ],
-        }
-        if not _is_reasoning_model(self._model):
-            payload["temperature"] = 0.0
-        data = self._post_chat(payload)
-        self.last_model_used = str(data.get("model") or self._model)
+                            {
+                                "type": "text",
+                                "text": "Transcribe the complete text of this CV/resume document verbatim in clean plain text.",
+                            },
+                        ],
+                    },
+                ],
+            }
+            if not _is_reasoning_model(model_name):
+                payload["temperature"] = 0.0
+            return payload
+
+        data, used_candidate = self._post_chat(_build)
+        self.last_model_used = str(data.get("model") or used_candidate)
         text = self._extract_message_text(data).strip()
         if not text:
             raise LLMAPIError("OpenAI returned an empty transcription for the uploaded PDF.")
@@ -284,6 +392,19 @@ class OpenAICompatibleService:
 def _is_reasoning_model(model: str) -> bool:
     low = model.lower().split("/")[-1]
     return low.startswith(("o1", "o3", "o4"))
+
+
+def _summarize_openai_error(status_code: int, detail: str) -> str:
+    low = detail.lower()
+    if status_code == 429:
+        if "insufficient_quota" in low or "billing" in low or "quota" in low:
+            return "429 quota/billing limit exceeded"
+        return "429 rate limit exceeded"
+    if status_code == 404:
+        return "404 model not found"
+    if status_code in (500, 502, 503, 504):
+        return f"{status_code} temporary upstream error"
+    return f"HTTP {status_code}: {detail[:120]}"
 
 
 def _extract_error_detail(resp: httpx.Response) -> str:

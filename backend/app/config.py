@@ -43,10 +43,17 @@ class Settings(BaseSettings):
     # OpenAI (native scanned PDF OCR supported)
     openai_api_key: Optional[str] = None
     openai_model: str = "gpt-4.1-mini"
+    openai_fallback_models: list[str] = [
+        "gpt-4.1-mini",
+        "gpt-4o-mini",
+    ]
 
     # Anthropic Claude (native scanned PDF OCR supported)
     anthropic_api_key: Optional[str] = None
     anthropic_model: str = "claude-sonnet-4-20250514"
+    anthropic_fallback_models: list[str] = [
+        "claude-3-5-haiku-latest",
+    ]
 
     # Ollama (100% local, zero API key required)
     ollama_base_url: str = "http://127.0.0.1:11434"
