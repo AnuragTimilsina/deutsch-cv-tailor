@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
@@ -8,11 +7,10 @@ from typing import Optional
 from fastapi import Depends, Header, HTTPException
 
 from app.config import Settings, get_settings
-from app.services.gemini_client import GeminiService
 from app.services.llm.base import LLMProvider
+from app.services.llm.common import LLMConfigurationError, validate_model_identifier
+from app.services.llm.factory import create_llm_provider
 from app.storage.local_store import LocalStore
-
-_VALID_MODEL_RE = re.compile(r"^gemini-[a-zA-Z0-9._-]{2,60}$")
 
 
 @lru_cache(maxsize=8)
@@ -25,28 +23,41 @@ def get_store(settings: Settings = Depends(get_settings)) -> LocalStore:
 
 
 def validate_model_name(model: str) -> str:
-    cleaned = model.strip()
-    if not _VALID_MODEL_RE.match(cleaned):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid Gemini model identifier. Expected a 'gemini-*' model name.",
-        )
-    return cleaned
+    """Backward-compatible Gemini model validator."""
+    try:
+        return validate_model_identifier("gemini", model)
+    except LLMConfigurationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 def get_llm_provider(
     settings: Settings = Depends(get_settings),
+    x_llm_provider: Optional[str] = Header(default=None, alias="X-LLM-Provider"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-Api-Key"),
+    x_llm_model: Optional[str] = Header(default=None, alias="X-LLM-Model"),
+    x_llm_base_url: Optional[str] = Header(default=None, alias="X-LLM-Base-Url"),
     x_gemini_api_key: Optional[str] = Header(default=None, alias="X-Gemini-Api-Key"),
     x_gemini_model: Optional[str] = Header(default=None, alias="X-Gemini-Model"),
 ) -> LLMProvider:
-    api_key = (x_gemini_api_key or "").strip() or settings.gemini_api_key
-    raw_model = (x_gemini_model or "").strip()
-    model = validate_model_name(raw_model) if raw_model else settings.gemini_model
-    return GeminiService(
-        api_key=api_key,
-        model=model,
-        fallback_models=settings.gemini_fallback_models,
-    )
+    # Support new provider-agnostic X-LLM-* headers while preserving legacy X-Gemini-* headers
+    provider = (x_llm_provider or "").strip() or None
+    if provider is None and (x_gemini_api_key or x_gemini_model):
+        provider = "gemini"
+
+    api_key = (x_llm_api_key or "").strip() or (x_gemini_api_key or "").strip() or None
+    model = (x_llm_model or "").strip() or (x_gemini_model or "").strip() or None
+    base_url = (x_llm_base_url or "").strip() or None
+
+    try:
+        return create_llm_provider(
+            settings=settings,
+            provider=provider,
+            api_key=api_key,
+            model=model,
+            base_url=base_url,
+        )
+    except LLMConfigurationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # Backward-compatible dependency alias

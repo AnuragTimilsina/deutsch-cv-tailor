@@ -14,6 +14,7 @@ from google import genai
 from pydantic import BaseModel
 
 from app.services.activity_log import activity_log
+from app.services.llm.common import LLMAPIError, LLMConfigurationError
 
 T = TypeVar("T", bound=BaseModel)
 
@@ -27,11 +28,11 @@ _client_cache: OrderedDict[str, genai.Client] = OrderedDict()
 _client_cache_lock = Lock()
 
 
-class GeminiConfigurationError(RuntimeError):
+class GeminiConfigurationError(LLMConfigurationError):
     """Raised when GEMINI_API_KEY is missing."""
 
 
-class GeminiAPIError(RuntimeError):
+class GeminiAPIError(LLMAPIError):
     """Raised when a Gemini API request fails."""
 
 

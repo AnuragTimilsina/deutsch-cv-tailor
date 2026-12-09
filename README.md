@@ -17,7 +17,8 @@ Paste any job description, bring your **Master CV** plus up to **3 Side CVs**, a
 
 ## Features
 
-- **Universal PDF & `.tex` Extraction Workbench:** Hybrid local `pypdf` + Gemini multimodal document reader handles digital LaTeX/Word PDFs locally via `pypdf` and falls back to Gemini visual extraction for scanned/Canva/Figma PDFs, with split-screen source verification and inline editing for Contact, Experience, Education, Projects, Publications, Skills, Languages, and Hobbies.
+- **Multi-LLM Support (Cloud & 100% Local):** Choose between **Google Gemini** (free-tier friendly), **OpenAI** (GPT-4.1 / GPT-4o), **Anthropic Claude** (Sonnet / Haiku), **Ollama** (100% local & offline with live installed-model discovery), or any **OpenAI-Compatible** endpoint (**OpenRouter, Groq, DeepSeek, Mistral, LM Studio**). If `backend/.env` has no keys configured, a first-run **AI Provider & API Keys** pop-up lets you paste a session key (stored in browser `sessionStorage` only) or pick local Ollama with a 1-click **Test Connection** check.
+- **Universal PDF & `.tex` Extraction Workbench:** Hybrid local `pypdf` + multimodal PDF reader handles digital LaTeX/Word PDFs locally via `pypdf` (works with every provider including Ollama) and falls back to native visual PDF OCR on Gemini, OpenAI, or Anthropic for scanned/Canva/Figma PDFs, with split-screen source verification and inline editing for Contact, Experience, Education, Projects, Publications, Skills, Languages, and Hobbies.
 - **Master CV + up to 3 Side CVs:** Keep one complete Master CV and attach up to 3 specialized Side CVs (e.g. Research CV, Backend CV, German *Lebenslauf*) for richer verified context.
 - **German (`de`), English (`en`), or Both (`both`):** Generates a German *Lebenslauf* (with optional photo box, personal details, and `Ort, Datum` footer), an English ATS CV, or both in parallel.
 - **Interactive Gap-Filling Questionnaire & Editable Q&A Memory:** Identifies likely unmentioned experience vs. true gaps, asks 3–6 targeted questions, and remembers editable answers for future applications.
@@ -43,9 +44,9 @@ Paste any job description, bring your **Master CV** plus up to **3 Side CVs**, a
 
 ## Privacy, Security & Data Flow
 
-**Local Storage, Cloud Gemini Inference:**
+**Local Storage, Choice of Cloud or 100% Local AI Inference:**
 - **What stays strictly on your machine:** Your Master CV JSON, Side CVs, Q&A memory, application history, profile photo, rendered `.tex` files, and compiled PDFs are stored locally under `DATA_DIR` (defaults to gitignored `data/`, written atomically with `0700` directory / `0600` file permissions). Photo processing and LaTeX → PDF compilation happen 100% locally.
-- **What is sent to the Google Gemini API:** Using your own `GEMINI_API_KEY`, the backend sends your CV text, active Side CV text, pasted job descriptions, and Q&A answers to Google's Gemini API for structuring, gap analysis, tailoring, and semantic ATS feedback. If you upload a **scanned or image-only PDF** where local `pypdf` extracts fewer than 120 characters, that PDF is sent as base64 to Gemini's multimodal endpoint for OCR/structuring. Your profile photo (`profile_photo.jpg`) is never uploaded to Gemini.
+- **What is sent to your chosen LLM provider:** If you choose **Ollama (Local)**, inference stays 100% on your machine (digital PDFs and `.tex` files work completely offline). If you choose a cloud provider (**Gemini**, **OpenAI**, **Anthropic**, or an **OpenAI-Compatible** endpoint), the backend sends your CV text, active Side CV text, pasted job descriptions, and Q&A answers to that provider using your own API key. For **scanned or image-only PDFs** (<120 chars via `pypdf`), native PDF bytes are sent only when using **Gemini, OpenAI, or Anthropic**. Your profile photo (`profile_photo.jpg`) is never sent to any LLM.
 - **Localhost Hardening:** The FastAPI backend binds to `127.0.0.1` by default, enforces Host-header and CSRF/Origin checks, sandboxes LaTeX compilation (`-no-shell-escape`, `openin_any=p`/`openout_any=p`, static macro allowlist, no `lualatex`), redacts API keys and local paths in logs, and supports an optional `APP_API_TOKEN` plus moving `DATA_DIR` outside the repo in `backend/.env`.
 
 ---
@@ -54,7 +55,7 @@ Paste any job description, bring your **Master CV** plus up to **3 Side CVs**, a
 
 - **Python 3.11+** (`python3 --version`)
 - **Node.js 18+ & npm** (`node --version`)
-- **Gemini API Key** — get a free key at [Google AI Studio](https://aistudio.google.com/apikey)
+- **AI Provider** — any one of: **Google Gemini** (free key at [Google AI Studio](https://aistudio.google.com/apikey)), **OpenAI**, **Anthropic Claude**, **Ollama** (free & 100% local), or an **OpenAI-Compatible** endpoint (OpenRouter, Groq, DeepSeek, Mistral, LM Studio)
 - **LaTeX Compiler** — installed automatically on macOS/Linux by `make setup` via a pinned `tectonic` release (no multi-GB TeX Live required; also supports existing `xelatex` or `pdflatex`). On Windows, install [Tectonic](https://tectonic-typesetting.github.io) or MiKTeX/TeX Live directly.
 
 ---
@@ -96,20 +97,27 @@ cd frontend && npm install
 
 </details>
 
-### 3. Configure Your Gemini API Key
+### 3. Configure Your AI Provider (Optional — or use the UI Pop-up)
 ```bash
 cp backend/.env.example backend/.env
 ```
-Open `backend/.env` and add your key:
+Open `backend/.env` and configure any provider you prefer (Gemini, OpenAI, Anthropic, Ollama, or OpenAI-Compatible):
 ```env
+LLM_PROVIDER=gemini
 GEMINI_API_KEY=your_api_key_here
 GEMINI_MODEL=gemini-3.5-flash-lite
+
+# Or use OpenAI / Anthropic / Local Ollama / OpenRouter (see backend/.env.example)
+# LLM_PROVIDER=ollama
+# OLLAMA_BASE_URL=http://127.0.0.1:11434
+# OLLAMA_MODEL=llama3.1:8b
+
 # Optional: move PII storage outside the git working tree
 # DATA_DIR=~/.local/share/deutsch-cv-tailor
 # Optional: require a shared secret token on all /api/* requests
 # APP_API_TOKEN=replace-with-random-secret
 ```
-> **Tip:** You can also skip editing `.env` and enter your key per browser session in the **Settings & API Key** modal in the UI. `gemini-3.5-flash-lite` works on Free Tier out of the box and automatically serves as a fast fallback if a Paid-tier model hits rate limits.
+> **Tip:** You can skip editing `.env` completely — if no keys are configured, the app automatically opens an **AI Provider & API Keys** pop-up where you can paste a key (stored in browser `sessionStorage` for your tab session only) or pick local **Ollama**, then click **Test Connection**.
 
 ### 4. Start the App (One Command)
 

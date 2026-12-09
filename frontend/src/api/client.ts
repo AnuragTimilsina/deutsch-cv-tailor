@@ -10,14 +10,16 @@ import type {
   LanguageMode,
   LatexTemplateSpec,
   LayoutStyleOptions,
+  LLMTestResult,
   MasterCV,
+  OllamaModelsResponse,
   ParsedJobRequirements,
   PastedJobInput,
   ProfileBundle,
   QAMemoryEntry,
   QuestionnaireAnswer,
   RenderPreviewResponse,
-  SessionGeminiConfig,
+  SessionLLMConfig,
   SideCV,
   SingleLanguage,
   TailoredCV,
@@ -42,7 +44,7 @@ export function buildApiAssetUrl(path: string): string {
 }
 
 function buildHeaders(
-  session?: SessionGeminiConfig,
+  session?: SessionLLMConfig,
   isJson = true,
   isMutating = true
 ): Record<string, string> {
@@ -50,11 +52,21 @@ function buildHeaders(
   if (isJson) {
     headers["Content-Type"] = "application/json";
   }
-  if (session?.apiKey.trim()) {
-    headers["X-Gemini-Api-Key"] = session.apiKey.trim();
-  }
-  if (session?.model.trim()) {
-    headers["X-Gemini-Model"] = session.model.trim();
+  if (session) {
+    const provider = session.provider || "gemini";
+    headers["X-LLM-Provider"] = provider;
+    const apiKey = (session.apiKeys[provider] || "").trim();
+    const model = (session.models[provider] || "").trim();
+    const baseUrl = (session.baseUrls[provider] || "").trim();
+    if (apiKey) {
+      headers["X-LLM-Api-Key"] = apiKey;
+    }
+    if (model) {
+      headers["X-LLM-Model"] = model;
+    }
+    if (baseUrl && (provider === "ollama" || provider === "openai_compatible")) {
+      headers["X-LLM-Base-Url"] = baseUrl;
+    }
   }
   return headers;
 }
@@ -258,7 +270,7 @@ export async function saveMasterCV(cv: MasterCV): Promise<MasterCV> {
 
 export async function importMasterCVFile(
   file: File,
-  session: SessionGeminiConfig,
+  session: SessionLLMConfig,
   signal?: AbortSignal
 ): Promise<MasterCV> {
   const form = new FormData();
@@ -281,7 +293,7 @@ export async function importMasterCVFile(
 export async function uploadSideCVFile(
   label: string,
   file: File,
-  session: SessionGeminiConfig
+  session: SessionLLMConfig
 ): Promise<SideCV> {
   const form = new FormData();
   form.append("label", label);
@@ -417,7 +429,7 @@ export async function analyzeJob(
     master_cv: MasterCV;
     language_mode: LanguageMode;
   },
-  session: SessionGeminiConfig,
+  session: SessionLLMConfig,
   signal?: AbortSignal
 ): Promise<AnalyzeResponse> {
   return handleJson<AnalyzeResponse>(
@@ -447,7 +459,7 @@ export async function tailorCV(
     german_options: GermanCVOptions;
     layout_options?: LayoutStyleOptions;
   },
-  session: SessionGeminiConfig,
+  session: SessionLLMConfig,
   signal?: AbortSignal
 ): Promise<TailorResponse> {
   return handleJson<TailorResponse>(
@@ -476,7 +488,7 @@ export async function optimizeATS(
     german_options: GermanCVOptions;
     layout_options?: LayoutStyleOptions;
   },
-  session: SessionGeminiConfig,
+  session: SessionLLMConfig,
   signal?: AbortSignal
 ): Promise<ATSOptimizeResponse> {
   return handleJson<ATSOptimizeResponse>(
@@ -602,4 +614,38 @@ export async function compileLatexBlob(
   const durationMs = Number(res.headers.get("X-Compile-Ms") || "0") || 0;
   const engine = res.headers.get("X-Compile-Engine") || "tectonic";
   return { blob, cached, durationMs, engine };
+}
+
+export async function testLLMConnection(
+  session: SessionLLMConfig
+): Promise<LLMTestResult> {
+  const res = await safeFetch(
+    apiUrl("/api/llm/test"),
+    {
+      method: "POST",
+      headers: buildHeaders(session, false, true),
+    },
+    30_000
+  );
+  if (!res.ok) {
+    throw new Error(await extractResponseError(res, "Connection test failed"));
+  }
+  return (await res.json()) as LLMTestResult;
+}
+
+export async function fetchOllamaModels(
+  baseUrl?: string
+): Promise<OllamaModelsResponse> {
+  const qs = baseUrl?.trim()
+    ? `?base_url=${encodeURIComponent(baseUrl.trim())}`
+    : "";
+  const res = await safeFetch(
+    apiUrl(`/api/llm/ollama-models${qs}`),
+    { method: "GET" },
+    10_000
+  );
+  if (!res.ok) {
+    throw new Error(await extractResponseError(res, "Could not query Ollama"));
+  }
+  return (await res.json()) as OllamaModelsResponse;
 }

@@ -13,7 +13,7 @@ Use this skill when the user wants to tailor their CV for a job description in G
 
 ## Prerequisites
 - Python sibling virtual environment (recommended): `../.venv-deutsch-cv-tailor` with `requirements.txt` installed.
-- `GEMINI_API_KEY` configured in `backend/.env` or environment.
+- At least one LLM provider configured in `backend/.env` (`GEMINI_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, local `ollama`, or `openai_compatible`), or pass `--provider <provider> --model <model>` to any CLI command.
 - Direct LaTeX → PDF compiler (`tectonic`, `xelatex`, or `pdflatex`) installed via `scripts/setup_latex.sh`.
 
 ## Grounding & Ethics Guardrails (MANDATORY)

@@ -9,6 +9,7 @@ import sys
 import zipfile
 from pathlib import Path
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -16,7 +17,7 @@ from pydantic import ValidationError
 from pypdf import PdfReader
 
 from app.api.deps import get_gemini_service, get_store
-from app.config import REPO_ROOT, get_settings
+from app.config import REPO_ROOT, Settings, get_settings
 from app.main import app
 from app.renderers.latex_renderer import (
     clear_pdf_compile_cache,
@@ -52,6 +53,12 @@ from app.services.ats_scorer import (
 )
 from app.services.cv_tailor import verify_tailored_grounding
 from app.services.gap_analyzer import _GapAnalysisLLMOutput
+from app.services.gemini_client import GeminiService
+from app.services.llm.anthropic_client import AnthropicService
+from app.services.llm.common import LLMConfigurationError, validate_base_url
+from app.services.llm.factory import create_llm_provider
+from app.services.llm.ollama_client import OllamaService, list_ollama_models
+from app.services.llm.openai_client import OpenAICompatibleService
 from app.services.photo_processor import (
     MAX_PHOTO_BYTES,
     render_framed_photo,
@@ -1205,3 +1212,191 @@ def test_spa_path_traversal_guard_and_cli_smoke(tmp_path: Path) -> None:
     assert missing_proc.returncode == 3
     assert "Traceback" not in missing_proc.stderr
     assert "Error:" in missing_proc.stderr
+
+
+def test_multi_llm_ssrf_validation_and_provider_factory() -> None:
+    # Safe local and HTTPS remote endpoints allowed
+    assert validate_base_url("http://127.0.0.1:11434") == "http://127.0.0.1:11434"
+    assert validate_base_url("http://localhost:1234/v1/") == "http://localhost:1234/v1"
+    assert validate_base_url("https://openrouter.ai/api/v1") == "https://openrouter.ai/api/v1"
+
+    # Cloud metadata, private LAN IPs, non-HTTPS remote, credentials, and file:// blocked
+    for unsafe in (
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.5:8000/v1",
+        "http://openrouter.ai/api/v1",
+        "file:///etc/passwd",
+        "https://user:pass@api.openai.com/v1",
+        "https://metadata.google.internal/v1",
+    ):
+        with pytest.raises(LLMConfigurationError):
+            validate_base_url(unsafe)
+
+    settings = Settings()
+    assert isinstance(create_llm_provider(settings=settings, provider="gemini", api_key="k"), GeminiService)
+    assert isinstance(
+        create_llm_provider(settings=settings, provider="openai", api_key="sk-test"),
+        OpenAICompatibleService,
+    )
+    assert isinstance(
+        create_llm_provider(settings=settings, provider="anthropic", api_key="sk-ant-test"),
+        AnthropicService,
+    )
+    ollama = create_llm_provider(settings=settings, provider="ollama", model="llama3.1:8b")
+    assert isinstance(ollama, OllamaService)
+
+    compat = create_llm_provider(
+        settings=settings,
+        provider="openai_compatible",
+        api_key="sk-or-test",
+        model="openai/gpt-4.1-mini",
+        base_url="https://openrouter.ai/api/v1",
+    )
+    assert isinstance(compat, OpenAICompatibleService)
+
+    # Scanned PDF OCR explicitly rejected with actionable error on Ollama & OpenAI-Compatible
+    fake_pdf = b"%PDF-1.4\n%%EOF"
+    with pytest.raises(LLMConfigurationError, match="Scanned/image-only PDF"):
+        ollama.generate_structured_from_pdf(
+            system_instruction="sys", prompt="p", pdf_bytes=fake_pdf, response_model=MasterCV
+        )
+    with pytest.raises(LLMConfigurationError, match="Scanned/image-only PDF"):
+        compat.generate_structured_from_pdf(
+            system_instruction="sys", prompt="p", pdf_bytes=fake_pdf, response_model=MasterCV
+        )
+
+
+def test_multi_llm_httpx_adapters_structured_and_pdf(monkeypatch) -> None:
+    sample_json = _sample_cv().model_dump_json()
+    sample_dict = _sample_cv().model_dump()
+
+    class _FakeResp:
+        def __init__(self, status_code: int, payload: dict) -> None:
+            self.status_code = status_code
+            self._payload = payload
+            self.text = json.dumps(payload)
+            self.reason_phrase = "OK" if status_code == 200 else "Error"
+
+        def json(self) -> dict:
+            return self._payload
+
+    class _FakeClient:
+        def __init__(self, *args, **kwargs) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def get(self, url: str, **kwargs):
+            assert url.endswith("/api/tags")
+            return _FakeResp(200, {"models": [{"name": "llama3.1:8b"}, {"name": "qwen2.5:14b"}]})
+
+        def post(self, url: str, **kwargs):
+            if url.endswith("/chat/completions"):
+                return _FakeResp(
+                    200,
+                    {
+                        "model": "gpt-4.1-mini",
+                        "choices": [{"message": {"content": sample_json}}],
+                    },
+                )
+            if url.endswith("/v1/messages"):
+                return _FakeResp(
+                    200,
+                    {
+                        "model": "claude-sonnet-4-20250514",
+                        "content": [{"type": "tool_use", "name": "emit_result", "input": sample_dict}],
+                    },
+                )
+            if url.endswith("/api/chat"):
+                return _FakeResp(
+                    200,
+                    {
+                        "model": "llama3.1:8b",
+                        "message": {"role": "assistant", "content": sample_json},
+                    },
+                )
+            raise AssertionError(f"Unexpected URL: {url}")
+
+    monkeypatch.setattr(httpx, "Client", _FakeClient)
+
+    # 1. OpenAI structured + native PDF
+    oa = OpenAICompatibleService(api_key="sk-test", model="gpt-4.1-mini", provider_id="openai")
+    parsed_oa = oa.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert parsed_oa.contact.full_name == "Max Müller"
+    parsed_oa_pdf = oa.generate_structured_from_pdf(
+        system_instruction="sys", prompt="p", pdf_bytes=b"%PDF-1.4\n%%EOF", response_model=MasterCV
+    )
+    assert parsed_oa_pdf.contact.full_name == "Max Müller"
+
+    # 2. Anthropic forced tool_use structured + native PDF
+    ant = AnthropicService(api_key="sk-ant-test", model="claude-sonnet-4-20250514")
+    parsed_ant = ant.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert parsed_ant.contact.full_name == "Max Müller"
+    parsed_ant_pdf = ant.generate_structured_from_pdf(
+        system_instruction="sys", prompt="p", pdf_bytes=b"%PDF-1.4\n%%EOF", response_model=MasterCV
+    )
+    assert parsed_ant_pdf.contact.full_name == "Max Müller"
+
+    # 3. Ollama structured + /api/tags discovery
+    ol = OllamaService(model="llama3.1:8b", base_url="http://127.0.0.1:11434")
+    parsed_ol = ol.generate_structured(system_instruction="sys", prompt="p", response_model=MasterCV)
+    assert parsed_ol.contact.full_name == "Max Müller"
+    assert list_ollama_models("http://127.0.0.1:11434") == ["llama3.1:8b", "qwen2.5:14b"]
+
+
+def test_multi_llm_api_health_test_and_ollama_endpoints(monkeypatch) -> None:
+    client = TestClient(app)
+
+    # 1. /api/health reports all 5 providers cleanly
+    h = client.get("/api/health")
+    assert h.status_code == 200
+    data = h.json()
+    assert set(data["providers"].keys()) == {
+        "gemini",
+        "openai",
+        "anthropic",
+        "ollama",
+        "openai_compatible",
+    }
+    assert data["providers"]["ollama"]["requires_api_key"] is False
+    assert data["providers"]["anthropic"]["supports_pdf"] is True
+
+    # 2. /api/llm/ollama-models blocks SSRF URLs and returns mocked models cleanly
+    ssrf_resp = client.get("/api/llm/ollama-models?base_url=http://169.254.169.254")
+    assert ssrf_resp.status_code == 400
+
+    monkeypatch.setattr(
+        "app.main.list_ollama_models",
+        lambda base_url: ["llama3.1:8b", "mistral:7b"],
+    )
+    ol_resp = client.get("/api/llm/ollama-models")
+    assert ol_resp.status_code == 200
+    assert ol_resp.json()["reachable"] is True
+    assert ol_resp.json()["models"] == ["llama3.1:8b", "mistral:7b"]
+
+    # 3. /api/llm/test validates unsupported providers and succeeds when mocked
+    bad_prov = client.post(
+        "/api/llm/test",
+        headers={"X-LLM-Provider": "unknown_provider"},
+    )
+    assert bad_prov.status_code == 400
+
+    monkeypatch.setattr(
+        "app.services.llm.factory.list_ollama_models",
+        lambda base_url: ["llama3.1:8b"],
+    )
+    ok_test = client.post(
+        "/api/llm/test",
+        headers={
+            "X-LLM-Provider": "ollama",
+            "X-LLM-Model": "llama3.1:8b",
+            "X-LLM-Base-Url": "http://127.0.0.1:11434",
+        },
+    )
+    assert ok_test.status_code == 200, ok_test.text
+    assert ok_test.json()["ok"] is True
+    assert ok_test.json()["provider"] == "ollama"

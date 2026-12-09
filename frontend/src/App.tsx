@@ -48,11 +48,12 @@ import type {
   LanguageMode,
   LatexTemplateSpec,
   LayoutStyleOptions,
+  LLMProviderId,
   MasterCV,
   PastedJobInput,
   QAMemoryEntry,
   QuestionnaireAnswer,
-  SessionGeminiConfig,
+  SessionLLMConfig,
   SideCV,
   SingleLanguage,
   TailorResponse,
@@ -86,6 +87,82 @@ const EMPTY_CV: MasterCV = {
 
 type Step = 1 | 2 | 3 | 4;
 
+const LLM_SESSION_STORAGE_KEY = "deutsch_cv_tailor_llm_session_v1";
+const SETUP_DISMISSED_KEY = "deutsch_cv_tailor_setup_dismissed_v1";
+
+const PROVIDER_SHORT_LABELS: Record<LLMProviderId, string> = {
+  gemini: "Gemini",
+  openai: "OpenAI",
+  anthropic: "Claude",
+  ollama: "Ollama",
+  openai_compatible: "OpenAI-Compat",
+};
+
+const DEFAULT_LLM_SESSION: SessionLLMConfig = {
+  provider: "gemini",
+  apiKeys: {},
+  models: { gemini: "gemini-3.5-flash-lite" },
+  baseUrls: {
+    ollama: "http://127.0.0.1:11434",
+    openai_compatible: "https://openrouter.ai/api/v1",
+  },
+};
+
+function loadStoredLLMSession(): SessionLLMConfig {
+  try {
+    const raw = window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY);
+    if (!raw) return DEFAULT_LLM_SESSION;
+    const parsed = JSON.parse(raw) as Partial<SessionLLMConfig>;
+    if (!parsed || typeof parsed !== "object") return DEFAULT_LLM_SESSION;
+    const validProviders: LLMProviderId[] = [
+      "gemini",
+      "openai",
+      "anthropic",
+      "ollama",
+      "openai_compatible",
+    ];
+    const provider = validProviders.includes(parsed.provider as LLMProviderId)
+      ? (parsed.provider as LLMProviderId)
+      : "gemini";
+    return {
+      provider,
+      apiKeys: parsed.apiKeys && typeof parsed.apiKeys === "object" ? parsed.apiKeys : {},
+      models: parsed.models && typeof parsed.models === "object" ? parsed.models : {},
+      baseUrls:
+        parsed.baseUrls && typeof parsed.baseUrls === "object"
+          ? { ...DEFAULT_LLM_SESSION.baseUrls, ...parsed.baseUrls }
+          : { ...DEFAULT_LLM_SESSION.baseUrls },
+    };
+  } catch {
+    return DEFAULT_LLM_SESSION;
+  }
+}
+
+function checkProviderReady(
+  sess: SessionLLMConfig,
+  h: HealthStatus | null
+): boolean {
+  const pid = sess.provider || "gemini";
+  if (pid === "ollama") return true;
+  const sessionKey = (sess.apiKeys[pid] || "").trim();
+  if (sessionKey) return true;
+  const envConfigured = Boolean(
+    h?.providers?.[pid]?.configured || (pid === "gemini" && h?.gemini_configured)
+  );
+  if (envConfigured) return true;
+  if (pid === "openai_compatible") {
+    const baseUrl = (
+      sess.baseUrls.openai_compatible ||
+      h?.providers?.openai_compatible?.default_base_url ||
+      ""
+    ).trim();
+    if (/^http:\/\/(127\.0\.0\.1|localhost)/i.test(baseUrl)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export default function App() {
   const [step, setStep] = useState<Step>(1);
   const [busy, setBusy] = useState(false);
@@ -94,12 +171,25 @@ export default function App() {
 
   const [health, setHealth] = useState<HealthStatus | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [setupPrompt, setSetupPrompt] = useState<string | null>(null);
   const [logsOpen, setLogsOpen] = useState(false);
   const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
-  const [session, setSession] = useState<SessionGeminiConfig>({
-    apiKey: "",
-    model: "gemini-3.5-flash-lite",
-  });
+  const [session, setSession] = useState<SessionLLMConfig>(() =>
+    loadStoredLLMSession()
+  );
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  useEffect(() => {
+    try {
+      window.sessionStorage.setItem(
+        LLM_SESSION_STORAGE_KEY,
+        JSON.stringify(session)
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [session]);
 
   const [masterCV, setMasterCV] = useState<MasterCV>(EMPTY_CV);
   const [sideCVs, setSideCVs] = useState<SideCV[]>([]);
@@ -196,11 +286,57 @@ export default function App() {
       if (ignored) return;
 
       if (hRes.status === "fulfilled") {
-        setHealth(hRes.value);
-        setSession((prev) => ({
-          ...prev,
-          model: hRes.value.default_model || prev.model,
-        }));
+        const h = hRes.value;
+        setHealth(h);
+
+        // Sync default provider/models from backend .env if user hasn't picked a custom session yet
+        const hasStoredSession = Boolean(
+          window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY)
+        );
+        let mergedSession = sessionRef.current;
+        if (!hasStoredSession) {
+          const defProvider: LLMProviderId = h.default_provider || "gemini";
+          const nextModels: Partial<Record<LLMProviderId, string>> = {
+            ...mergedSession.models,
+          };
+          const nextBaseUrls: Partial<Record<LLMProviderId, string>> = {
+            ...mergedSession.baseUrls,
+          };
+          if (h.providers) {
+            (Object.keys(h.providers) as LLMProviderId[]).forEach((pid) => {
+              const info = h.providers?.[pid];
+              if (info?.default_model && !nextModels[pid]) {
+                nextModels[pid] = info.default_model;
+              }
+              if (info?.default_base_url && !nextBaseUrls[pid]) {
+                nextBaseUrls[pid] = info.default_base_url;
+              }
+            });
+          } else if (h.default_model) {
+            nextModels.gemini = h.default_model;
+          }
+          mergedSession = {
+            ...mergedSession,
+            provider: defProvider,
+            models: nextModels,
+            baseUrls: nextBaseUrls,
+          };
+          setSession(mergedSession);
+        }
+
+        // Auto-open dismissible AI Setup pop-up on first load if no provider is configured in .env
+        const alreadyDismissed =
+          window.sessionStorage.getItem(SETUP_DISMISSED_KEY) === "1";
+        if (
+          !alreadyDismissed &&
+          !h.any_provider_configured &&
+          !checkProviderReady(mergedSession, h)
+        ) {
+          setSetupPrompt(
+            "No AI API key was found in backend/.env. Paste an API key for Gemini, OpenAI, Claude, or OpenRouter — or pick local Ollama to run offline."
+          );
+          setSettingsOpen(true);
+        }
       }
       if (pRes.status === "fulfilled") {
         const profile = pRes.value;
@@ -295,7 +431,32 @@ export default function App() {
     setNotice("CV import cancelled.");
   };
 
+  const activeProviderReady = checkProviderReady(session, health);
+  const activeProviderLabel = PROVIDER_SHORT_LABELS[session.provider] || "AI";
+
+  const ensureProviderReady = (actionLabel: string): boolean => {
+    if (checkProviderReady(session, health)) {
+      return true;
+    }
+    setSetupPrompt(
+      `Enter your ${activeProviderLabel} API key (or switch to local Ollama) to ${actionLabel}.`
+    );
+    setSettingsOpen(true);
+    return false;
+  };
+
+  const handleCloseSettings = () => {
+    setSettingsOpen(false);
+    setSetupPrompt(null);
+    try {
+      window.sessionStorage.setItem(SETUP_DISMISSED_KEY, "1");
+    } catch {
+      // ignore
+    }
+  };
+
   const handleImportMaster = async (file: File) => {
+    if (!ensureProviderReady("import and structure your CV")) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -515,8 +676,9 @@ export default function App() {
     }
   };
 
-  const handleAnalyze = () =>
-    runWithPipeline(
+  const handleAnalyze = () => {
+    if (!ensureProviderReady("analyze the job description")) return;
+    return runWithPipeline(
       {
         title: "Analyzing Job Description & Skill Gaps",
         subtitle: `Comparing Master CV + ${sideCVs.filter((s) => s.active).length} Side CV(s) against pasted JD`,
@@ -547,12 +709,14 @@ export default function App() {
         setStep(3);
       }
     );
+  };
 
-  const handleTailor = () =>
-    runWithPipeline(
+  const handleTailor = () => {
+    if (!ensureProviderReady("tailor your CV")) return;
+    return runWithPipeline(
       {
         title: `Generating Tailored CV (${languageMode.toUpperCase()})`,
-        subtitle: "Grounded Gemini tailoring, LaTeX rendering & final ATS audit",
+        subtitle: `Grounded ${activeProviderLabel} tailoring, LaTeX rendering & final ATS audit`,
         stages: [
           "Merging Q&A & Side CVs",
           `Tailoring CV (${languageMode.toUpperCase()})`,
@@ -584,9 +748,11 @@ export default function App() {
         setStep(4);
       }
     );
+  };
 
-  const handleOptimizeATS = (lang: SingleLanguage, acceptedIds: string[]) =>
-    runWithPipeline(
+  const handleOptimizeATS = (lang: SingleLanguage, acceptedIds: string[]) => {
+    if (!ensureProviderReady("optimize your CV for ATS")) return;
+    return runWithPipeline(
       {
         title: `Optimizing ${lang.toUpperCase()} CV for ATS`,
         subtitle: `Applying ${acceptedIds.length} approved suggestion(s) & re-compiling LaTeX`,
@@ -645,6 +811,7 @@ export default function App() {
         await refreshProfileAndApps();
       }
     );
+  };
 
   const handleLoadApplication = (appId: string) =>
     wrap(async () => {
@@ -736,9 +903,13 @@ export default function App() {
         onRenameApplication={handleRenameApplication}
         onDeleteApplication={handleDeleteApplication}
         onNewApplication={handleNewApplication}
-        onOpenSettings={() => setSettingsOpen(true)}
+        onOpenSettings={() => {
+          setSetupPrompt(null);
+          setSettingsOpen(true);
+        }}
         health={health}
-        hasSessionApiKey={Boolean(session.apiKey.trim())}
+        activeProviderLabel={activeProviderLabel}
+        activeProviderReady={activeProviderReady}
       />
 
       <main className="main-area">
@@ -921,10 +1092,11 @@ export default function App() {
 
       <SettingsModal
         open={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
+        onClose={handleCloseSettings}
         session={session}
         onChange={setSession}
         health={health}
+        setupPrompt={setupPrompt}
       />
 
       {/* Sticky mobile/tablet bottom status & settings bar (visible <= 980px) */}
@@ -938,18 +1110,20 @@ export default function App() {
           </span>
           <span className="row" style={{ gap: 5, fontSize: "0.76rem" }}>
             <span
-              className={`status-dot ${
-                health?.gemini_configured || session.apiKey ? "ok" : "warn"
-              }`}
+              className={`status-dot ${activeProviderReady ? "ok" : "warn"}`}
             />
-            {health?.gemini_configured || session.apiKey
-              ? "Gemini OK"
-              : "Set Key"}
+            {activeProviderReady ? `${activeProviderLabel} OK` : "Set Key"}
           </span>
         </div>
-        <button className="btn" onClick={() => setSettingsOpen(true)}>
+        <button
+          className="btn"
+          onClick={() => {
+            setSetupPrompt(null);
+            setSettingsOpen(true);
+          }}
+        >
           <Settings size={14} />
-          Settings
+          AI &amp; Keys
         </button>
       </div>
     </div>

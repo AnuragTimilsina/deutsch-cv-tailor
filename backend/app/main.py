@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import hmac
+from typing import Optional
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -17,7 +18,17 @@ from app.config import REPO_ROOT, get_settings
 from app.renderers.latex_renderer import find_latex_compiler
 from app.renderers.template_registry import LatexTemplateSpecSchema, list_templates
 from app.services.activity_log import ActivityLogEntry, activity_log
-from app.services.gemini_client import GeminiAPIError, GeminiConfigurationError
+from app.services.llm.common import (
+    LLMAPIError,
+    LLMConfigurationError,
+    normalize_provider_id,
+)
+from app.services.llm.factory import (
+    get_provider_default_model,
+    get_providers_health,
+    test_llm_connection,
+)
+from app.services.llm.ollama_client import list_ollama_models
 
 _MUTATING_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 _CSRF_HEADER_NAME = "X-Requested-With"
@@ -118,6 +129,10 @@ app.add_middleware(
         "Authorization",
         _CSRF_HEADER_NAME,
         "X-App-Token",
+        "X-LLM-Provider",
+        "X-LLM-Api-Key",
+        "X-LLM-Model",
+        "X-LLM-Base-Url",
         "X-Gemini-Api-Key",
         "X-Gemini-Model",
     ],
@@ -135,19 +150,19 @@ app.add_middleware(
 )
 
 
-@app.exception_handler(GeminiConfigurationError)
-async def gemini_config_error_handler(
-    _request: Request, exc: GeminiConfigurationError
+@app.exception_handler(LLMConfigurationError)
+async def llm_config_error_handler(
+    _request: Request, exc: LLMConfigurationError
 ) -> JSONResponse:
     activity_log.add("error", "config", str(exc))
     return JSONResponse(status_code=400, content={"detail": str(exc)})
 
 
-@app.exception_handler(GeminiAPIError)
-async def gemini_api_error_handler(
-    _request: Request, exc: GeminiAPIError
+@app.exception_handler(LLMAPIError)
+async def llm_api_error_handler(
+    _request: Request, exc: LLMAPIError
 ) -> JSONResponse:
-    activity_log.add("error", "gemini", str(exc))
+    activity_log.add("error", "llm", str(exc))
     return JSONResponse(status_code=502, content={"detail": str(exc)})
 
 
@@ -182,13 +197,74 @@ def clear_logs() -> dict[str, str]:
 def health() -> dict[str, object]:
     current_settings = get_settings()
     compiler_name, _compiler_path = find_latex_compiler()
+    try:
+        default_provider = normalize_provider_id(current_settings.llm_provider)
+    except LLMConfigurationError:
+        default_provider = "gemini"
+    providers = get_providers_health(current_settings)
+    any_configured = any(bool(p.get("configured")) for p in providers.values())
     return {
         "status": "ok",
+        "default_provider": default_provider,
+        "any_provider_configured": any_configured,
+        "providers": providers,
         "gemini_configured": bool(current_settings.gemini_api_key),
-        "default_model": current_settings.gemini_model,
+        "default_model": get_provider_default_model(default_provider, current_settings),
         "latex_compiler": compiler_name,
         "max_side_cvs": current_settings.max_side_cvs,
     }
+
+
+@app.post("/api/llm/test", tags=["llm"])
+def test_llm_endpoint(
+    x_llm_provider: Optional[str] = Header(default=None, alias="X-LLM-Provider"),
+    x_llm_api_key: Optional[str] = Header(default=None, alias="X-LLM-Api-Key"),
+    x_llm_model: Optional[str] = Header(default=None, alias="X-LLM-Model"),
+    x_llm_base_url: Optional[str] = Header(default=None, alias="X-LLM-Base-Url"),
+    x_gemini_api_key: Optional[str] = Header(default=None, alias="X-Gemini-Api-Key"),
+    x_gemini_model: Optional[str] = Header(default=None, alias="X-Gemini-Model"),
+) -> dict[str, object]:
+    current_settings = get_settings()
+    provider = (x_llm_provider or "").strip() or None
+    if provider is None and (x_gemini_api_key or x_gemini_model):
+        provider = "gemini"
+    api_key = (x_llm_api_key or "").strip() or (x_gemini_api_key or "").strip() or None
+    model = (x_llm_model or "").strip() or (x_gemini_model or "").strip() or None
+    base_url = (x_llm_base_url or "").strip() or None
+
+    return test_llm_connection(
+        settings=current_settings,
+        provider=provider,
+        api_key=api_key,
+        model=model,
+        base_url=base_url,
+    )
+
+
+@app.get("/api/llm/ollama-models", tags=["llm"])
+def get_ollama_models(
+    base_url: Optional[str] = None,
+    x_llm_base_url: Optional[str] = Header(default=None, alias="X-LLM-Base-Url"),
+) -> dict[str, object]:
+    current_settings = get_settings()
+    resolved_base = (base_url or x_llm_base_url or current_settings.ollama_base_url).strip()
+    try:
+        models = list_ollama_models(resolved_base)
+        return {
+            "reachable": True,
+            "base_url": resolved_base.rstrip("/"),
+            "models": models,
+            "error": None,
+        }
+    except LLMConfigurationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except LLMAPIError as exc:
+        return {
+            "reachable": False,
+            "base_url": resolved_base.rstrip("/"),
+            "models": [],
+            "error": str(exc),
+        }
 
 
 app.include_router(profile_router)

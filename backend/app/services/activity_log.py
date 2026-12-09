@@ -14,12 +14,13 @@ LogLevel = Literal["info", "warning", "error"]
 
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"AIza[0-9A-Za-z\-_]{20,}"), "[REDACTED_API_KEY]"),
-    (re.compile(r"\bsk-[A-Za-z0-9\-_]{16,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bsk-(?:ant-|or-|proj-)?[A-Za-z0-9\-_]{16,}"), "[REDACTED_API_KEY]"),
+    (re.compile(r"\bgsk_[A-Za-z0-9\-_]{16,}"), "[REDACTED_API_KEY]"),
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{20,}"), "[REDACTED_TOKEN]"),
     (re.compile(r"(Bearer\s+)[^\s,;\"']+", re.IGNORECASE), r"\1[REDACTED]"),
     (
         re.compile(
-            r"((?:x-gemini-api-key|x-app-token|api[_-]?key|token|secret|password|authorization)\s*[=:]\s*)([^\s,;\"']+)",
+            r"((?:x-gemini-api-key|x-llm-api-key|x-api-key|x-app-token|api[_-]?key|token|secret|password|authorization)\s*[=:]\s*)([^\s,;\"']+)",
             re.IGNORECASE,
         ),
         r"\1[REDACTED]",

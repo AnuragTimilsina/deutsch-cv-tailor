@@ -1,5 +1,38 @@
-"""Pluggable LLM provider abstractions for Deutsch CV Tailor."""
+"""Pluggable LLM provider abstractions and adapters for Deutsch CV Tailor."""
 
+from app.services.llm.anthropic_client import AnthropicService
 from app.services.llm.base import LLMProvider
+from app.services.llm.common import (
+    PROVIDER_CATALOG,
+    VALID_PROVIDERS,
+    LLMAPIError,
+    LLMConfigurationError,
+    LLMProviderId,
+    validate_base_url,
+    validate_model_identifier,
+)
+from app.services.llm.factory import (
+    create_llm_provider,
+    get_providers_health,
+    test_llm_connection,
+)
+from app.services.llm.ollama_client import OllamaService, list_ollama_models
+from app.services.llm.openai_client import OpenAICompatibleService
 
-__all__ = ["LLMProvider"]
+__all__ = [
+    "AnthropicService",
+    "LLMAPIError",
+    "LLMConfigurationError",
+    "LLMProvider",
+    "LLMProviderId",
+    "OllamaService",
+    "OpenAICompatibleService",
+    "PROVIDER_CATALOG",
+    "VALID_PROVIDERS",
+    "create_llm_provider",
+    "get_providers_health",
+    "list_ollama_models",
+    "test_llm_connection",
+    "validate_base_url",
+    "validate_model_identifier",
+]

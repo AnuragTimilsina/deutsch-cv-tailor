@@ -29,12 +29,34 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # Default LLM provider: gemini | openai | anthropic | ollama | openai_compatible
+    llm_provider: str = "gemini"
+
+    # Google Gemini (Free-tier friendly + native scanned PDF OCR)
     gemini_api_key: Optional[str] = None
     gemini_model: str = "gemini-3.5-flash-lite"
     gemini_fallback_models: list[str] = [
         "gemini-3.5-flash-lite",
         "gemini-4-hydrogen",
     ]
+
+    # OpenAI (native scanned PDF OCR supported)
+    openai_api_key: Optional[str] = None
+    openai_model: str = "gpt-4.1-mini"
+
+    # Anthropic Claude (native scanned PDF OCR supported)
+    anthropic_api_key: Optional[str] = None
+    anthropic_model: str = "claude-sonnet-4-20250514"
+
+    # Ollama (100% local, zero API key required)
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "llama3.1:8b"
+
+    # OpenAI-Compatible (OpenRouter, Groq, DeepSeek, Mistral, LM Studio, vLLM)
+    openai_compat_base_url: Optional[str] = None
+    openai_compat_api_key: Optional[str] = None
+    openai_compat_model: str = "deepseek-chat"
+
     data_dir: Path = DEFAULT_DATA_DIR
     max_side_cvs: int = 3
     app_api_token: Optional[str] = None

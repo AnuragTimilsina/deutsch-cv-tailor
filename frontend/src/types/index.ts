@@ -290,8 +290,29 @@ export interface ApplicationRecord {
   updated_at: string;
 }
 
+export type LLMProviderId =
+  | "gemini"
+  | "openai"
+  | "anthropic"
+  | "ollama"
+  | "openai_compatible";
+
+export interface ProviderHealthInfo {
+  id: LLMProviderId;
+  label: string;
+  configured: boolean;
+  default_model: string;
+  preset_models: string[];
+  requires_api_key: boolean;
+  supports_pdf: boolean;
+  default_base_url: string;
+}
+
 export interface HealthStatus {
   status: string;
+  default_provider?: LLMProviderId;
+  any_provider_configured?: boolean;
+  providers?: Partial<Record<LLMProviderId, ProviderHealthInfo>>;
   gemini_configured: boolean;
   default_model: string;
   latex_compiler: string | null;
@@ -299,9 +320,28 @@ export interface HealthStatus {
   max_side_cvs: number;
 }
 
-export interface SessionGeminiConfig {
-  apiKey: string;
+export interface SessionLLMConfig {
+  provider: LLMProviderId;
+  apiKeys: Partial<Record<LLMProviderId, string>>;
+  models: Partial<Record<LLMProviderId, string>>;
+  baseUrls: Partial<Record<LLMProviderId, string>>;
+}
+
+export type SessionGeminiConfig = SessionLLMConfig;
+
+export interface LLMTestResult {
+  ok: boolean;
+  provider: LLMProviderId;
   model: string;
+  latency_ms: number;
+  detail: string;
+}
+
+export interface OllamaModelsResponse {
+  reachable: boolean;
+  base_url: string;
+  models: string[];
+  error?: string | null;
 }
 
 export interface ActivityLogEntry {

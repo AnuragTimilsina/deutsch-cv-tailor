@@ -22,7 +22,8 @@ interface Props {
   onNewApplication: () => void;
   onOpenSettings: () => void;
   health: HealthStatus | null;
-  hasSessionApiKey?: boolean;
+  activeProviderLabel: string;
+  activeProviderReady: boolean;
 }
 
 export const HistorySidebar: React.FC<Props> = ({
@@ -35,7 +36,8 @@ export const HistorySidebar: React.FC<Props> = ({
   onNewApplication,
   onOpenSettings,
   health,
-  hasSessionApiKey = false,
+  activeProviderLabel,
+  activeProviderReady,
 }) => {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [renamingId, setRenamingId] = useState<string | null>(null);
@@ -279,22 +281,18 @@ export const HistorySidebar: React.FC<Props> = ({
         </div>
         <div className="status-pill">
           <span
-            className={`status-dot ${
-              health?.gemini_configured || hasSessionApiKey ? "ok" : "warn"
-            }`}
+            className={`status-dot ${activeProviderReady ? "ok" : "warn"}`}
           />
           <span>
-            Gemini:{" "}
+            {activeProviderLabel}:{" "}
             <strong style={{ color: "#fff" }}>
-              {health?.gemini_configured || hasSessionApiKey
-                ? "Connected"
-                : "Set API Key"}
+              {activeProviderReady ? "Ready" : "Set API Key"}
             </strong>
           </span>
         </div>
         <button className="btn" onClick={onOpenSettings}>
           <Settings size={15} />
-          Settings &amp; API Key
+          AI Provider &amp; Keys
         </button>
       </div>
     </aside>

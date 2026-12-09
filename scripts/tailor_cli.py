@@ -35,24 +35,35 @@ from app.services.cv_importer import (
 )
 from app.services.cv_tailor import tailor_cv_for_languages
 from app.services.gap_analyzer import analyze_job_and_gaps
-from app.services.gemini_client import (
-    GeminiAPIError,
-    GeminiConfigurationError,
-    GeminiService,
+from app.services.llm.base import LLMProvider
+from app.services.llm.common import (
+    VALID_PROVIDERS,
+    LLMAPIError,
+    LLMConfigurationError,
 )
+from app.services.llm.factory import (
+    create_llm_provider,
+    get_providers_health,
+)
+from app.services.llm.ollama_client import OllamaService
 from app.services.photo_processor import render_framed_photo
 from app.storage.local_store import LocalStore
 
 
-def _get_runtime(model_override: str | None = None) -> tuple[LocalStore, GeminiService]:
+def _get_runtime(
+    provider_override: str | None = None,
+    model_override: str | None = None,
+    base_url_override: str | None = None,
+) -> tuple[LocalStore, LLMProvider]:
     settings = get_settings()
     store = LocalStore(data_dir=settings.data_dir, max_side_cvs=settings.max_side_cvs)
-    gemini = GeminiService(
-        api_key=settings.gemini_api_key,
-        model=model_override or settings.gemini_model,
-        fallback_models=settings.gemini_fallback_models,
+    llm = create_llm_provider(
+        settings=settings,
+        provider=provider_override,
+        model=model_override,
+        base_url=base_url_override,
     )
-    return store, gemini
+    return store, llm
 
 
 def _stage_photo_assets(
@@ -75,11 +86,16 @@ def cmd_status(_args: argparse.Namespace) -> None:
     settings = get_settings()
     store = LocalStore(data_dir=settings.data_dir, max_side_cvs=settings.max_side_cvs)
     compiler_name, compiler_path = find_latex_compiler()
+    providers = get_providers_health(settings)
     print(
         json.dumps(
             {
                 "data_dir": str(settings.data_dir),
+                "default_provider": settings.llm_provider,
                 "gemini_configured": bool(settings.gemini_api_key),
+                "configured_providers": [
+                    pid for pid, info in providers.items() if info.get("configured")
+                ],
                 "default_model": settings.gemini_model,
                 "latex_compiler": compiler_name,
                 "latex_compiler_path": compiler_path,
@@ -94,18 +110,18 @@ def cmd_status(_args: argparse.Namespace) -> None:
 
 
 def cmd_import_master(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime(args.model)
+    store, llm = _get_runtime(args.provider, args.model, args.base_url)
     path = Path(args.file).expanduser().resolve()
-    parsed = import_master_cv_from_upload(path.name, path.read_bytes(), gemini)
+    parsed = import_master_cv_from_upload(path.name, path.read_bytes(), llm)
     store.save_master_cv(parsed)
     print(f"Imported and saved Master CV from {path.name} -> {store.master_profile_path}")
 
 
 def cmd_add_side_cv(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime()
+    store, llm = _get_runtime(args.provider, args.model, args.base_url)
     path = Path(args.file).expanduser().resolve()
     raw_text, source_type = extract_text_from_upload(
-        path.name, path.read_bytes(), gemini=gemini
+        path.name, path.read_bytes(), gemini=llm
     )
     side = store.add_side_cv(
         SideCVCreate(
@@ -120,7 +136,7 @@ def cmd_add_side_cv(args: argparse.Namespace) -> None:
 
 
 def cmd_analyze(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime(args.model)
+    store, gemini = _get_runtime(args.provider, args.model, args.base_url)
     jd_text = Path(args.jd_file).expanduser().resolve().read_text(encoding="utf-8")
     job = PastedJobInput(
         description=jd_text,
@@ -152,7 +168,7 @@ def cmd_analyze(args: argparse.Namespace) -> None:
 
 
 def cmd_tailor(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime(args.model)
+    store, gemini = _get_runtime(args.provider, args.model, args.base_url)
     rec = store.get_application(args.app_id)
     answers: list[QuestionnaireAnswer] = []
     if args.answers_file:
@@ -241,7 +257,7 @@ def cmd_tailor(args: argparse.Namespace) -> None:
 
 
 def cmd_ats_check(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime(args.model)
+    store, gemini = _get_runtime(args.provider, args.model, args.base_url)
     rec = store.get_application(args.app_id)
     lang = args.lang
     if lang not in rec.tailored_cvs:
@@ -262,7 +278,7 @@ def cmd_ats_check(args: argparse.Namespace) -> None:
         layout_options=layout,
         has_photo=has_photo,
         photo_assets=assets,
-        gemini=gemini if gemini.api_key else None,
+        gemini=gemini if (gemini.api_key or isinstance(gemini, OllamaService)) else None,
     )
     rec.ats_reports[lang] = report
     rec.latex_sources[lang] = tex
@@ -284,7 +300,7 @@ def cmd_ats_check(args: argparse.Namespace) -> None:
 
 
 def cmd_optimize(args: argparse.Namespace) -> None:
-    store, gemini = _get_runtime(args.model)
+    store, gemini = _get_runtime(args.provider, args.model, args.base_url)
     rec = store.get_application(args.app_id)
     lang = args.lang
     if lang not in rec.tailored_cvs or lang not in rec.ats_reports:
@@ -355,17 +371,28 @@ def main() -> None:
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p_status = sub.add_parser("status", help="Show local profile, Gemini, and LaTeX compiler status")
+    def _add_llm_flags(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--provider",
+            choices=list(VALID_PROVIDERS),
+            default=None,
+            help="LLM provider override (defaults to LLM_PROVIDER in backend/.env)",
+        )
+        p.add_argument("--model", default=None, help="Model ID override")
+        p.add_argument("--base-url", default=None, help="Base URL for ollama or openai_compatible")
+
+    p_status = sub.add_parser("status", help="Show local profile, LLM providers, and LaTeX compiler status")
     p_status.set_defaults(func=cmd_status)
 
     p_imp = sub.add_parser("import-master", help="Import an existing PDF or .tex CV into Master CV")
     p_imp.add_argument("file", help="Path to PDF or .tex CV")
-    p_imp.add_argument("--model", default=None)
+    _add_llm_flags(p_imp)
     p_imp.set_defaults(func=cmd_import_master)
 
     p_side = sub.add_parser("add-side-cv", help="Add a Side CV (max 3) for additional verified context")
     p_side.add_argument("file", help="Path to PDF, .tex, or .txt CV")
     p_side.add_argument("--label", required=True, help="Label e.g. 'Research CV'")
+    _add_llm_flags(p_side)
     p_side.set_defaults(func=cmd_add_side_cv)
 
     p_an = sub.add_parser("analyze", help="Analyze pasted JD file against Master + Side CVs and generate questionnaire")
@@ -373,7 +400,7 @@ def main() -> None:
     p_an.add_argument("--lang", choices=["de", "en", "both"], default="both")
     p_an.add_argument("--role", default="")
     p_an.add_argument("--company", default="")
-    p_an.add_argument("--model", default=None)
+    _add_llm_flags(p_an)
     p_an.set_defaults(func=cmd_analyze)
 
     p_ta = sub.add_parser("tailor", help="Tailor CV in DE/EN/Both, compile LaTeX -> PDF, and run ATS check")
@@ -389,7 +416,7 @@ def main() -> None:
     p_ta.add_argument("--de-photo", action="store_true")
     p_ta.add_argument("--de-personal", action="store_true")
     p_ta.add_argument("--no-de-signature", action="store_true")
-    p_ta.add_argument("--model", default=None)
+    _add_llm_flags(p_ta)
     p_ta.set_defaults(func=cmd_tailor)
 
     p_ats = sub.add_parser("ats-check", help="Run ATS score & PDF parseability check on a tailored application")
@@ -398,7 +425,7 @@ def main() -> None:
     p_ats.add_argument("--template", default=None)
     p_ats.add_argument("--accent", default=None)
     p_ats.add_argument("--photo-shape", choices=["rectangle", "rounded", "circle"], default=None)
-    p_ats.add_argument("--model", default=None)
+    _add_llm_flags(p_ats)
     p_ats.set_defaults(func=cmd_ats_check)
 
     p_opt = sub.add_parser("optimize", help="Run grounded ATS optimization with approved suggestion IDs")
@@ -406,7 +433,7 @@ def main() -> None:
     p_opt.add_argument("--lang", choices=["de", "en"], required=True)
     p_opt.add_argument("--accept", nargs="*", default=[], help="Approved suggestion IDs e.g. sug-1 sug-2")
     p_opt.add_argument("--out-dir", default=None)
-    p_opt.add_argument("--model", default=None)
+    _add_llm_flags(p_opt)
     p_opt.set_defaults(func=cmd_optimize)
 
     args = parser.parse_args()
@@ -419,11 +446,11 @@ def main() -> None:
         msg = str(exc.args[0]) if exc.args else str(exc)
         print(f"Error: {msg}", file=sys.stderr)
         sys.exit(3)
-    except (ValueError, GeminiConfigurationError) as exc:
+    except (ValueError, LLMConfigurationError) as exc:
         print(f"Error: {exc}", file=sys.stderr)
         sys.exit(4)
-    except GeminiAPIError as exc:
-        print(f"Gemini API error: {exc}", file=sys.stderr)
+    except LLMAPIError as exc:
+        print(f"LLM API error: {exc}", file=sys.stderr)
         sys.exit(5)
 
 
