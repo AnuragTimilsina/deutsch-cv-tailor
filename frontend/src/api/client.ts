@@ -141,7 +141,7 @@ async function safeFetch(
         throw err;
       }
       throw new Error(
-        `Request timed out after ${Math.round((timeoutMs || 0) / 1000)}s. Verify the backend is running and retry.`
+        `Request timed out after ${Math.round((timeoutMs || 0) / 1000)}s — the AI provider did not respond in time. Try switching models/providers or check Diagnostics Log.`
       );
     }
     if (err instanceof TypeError) {
@@ -625,7 +625,7 @@ export async function testLLMConnection(
       method: "POST",
       headers: buildHeaders(session, false, true),
     },
-    30_000
+    45_000
   );
   if (!res.ok) {
     throw new Error(await extractResponseError(res, "Connection test failed"));

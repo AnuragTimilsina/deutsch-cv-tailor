@@ -138,6 +138,25 @@ def _get_pooled_client(api_key: str) -> genai.Client:
         return client
 
 
+def _summarize_gemini_error(exc: Exception, kind: str) -> str:
+    msg_low = str(exc).lower()
+    if kind == "auth":
+        return "401/403 invalid or unauthorized API key"
+    if kind == "rate_limit":
+        if "free tier" in msg_low or "limit: 0" in msg_low:
+            return "429 rate limit (not available on Free Tier)"
+        return "429 rate limit / quota exceeded"
+    if kind == "not_found":
+        return "404 model not found"
+    if kind == "transient":
+        if "high demand" in msg_low or "503" in msg_low or "service_unavailable" in msg_low:
+            return "503 temporary high demand"
+        if "timed out" in msg_low or "timeout" in msg_low:
+            return "request timed out"
+        return "temporary upstream error"
+    return str(exc)[:160]
+
+
 class GeminiService:
     """Thin wrapper over the google-genai Interactions API with client pooling, backoff & fail-over."""
 
@@ -153,6 +172,7 @@ class GeminiService:
             list(fallback_models) if fallback_models is not None else list(FALLBACK_MODELS)
         )
         self.last_model_used: Optional[str] = None
+        self.last_fallback_notes: list[str] = []
 
     @property
     def api_key(self) -> Optional[str]:
@@ -247,12 +267,15 @@ class GeminiService:
     ) -> T:
         client = self._get_client()
         last_error: Optional[Exception] = None
+        failure_summaries: list[str] = []
+        self.last_fallback_notes = []
         deadline = time.monotonic() + deadline_seconds
 
         candidates = self._candidate_models()
         for idx, candidate in enumerate(candidates):
             remaining = deadline - time.monotonic()
             if remaining <= 2.0:
+                failure_summaries.append(f"{candidate}: skipped (deadline exceeded)")
                 break
             call_timeout = min(timeout, max(5.0, remaining))
             try:
@@ -266,6 +289,7 @@ class GeminiService:
                     timeout=call_timeout,
                 )
                 if idx > 0:
+                    self.last_fallback_notes = list(failure_summaries)
                     activity_log.add(
                         "info",
                         "gemini",
@@ -275,7 +299,9 @@ class GeminiService:
             except Exception as exc:
                 last_error = exc
                 kind = _classify_gemini_error(exc)
+                short_reason = _summarize_gemini_error(exc, kind)
                 if kind in ("rate_limit", "transient", "not_found"):
+                    failure_summaries.append(f"{candidate}: {short_reason}")
                     next_model = candidates[idx + 1] if idx + 1 < len(candidates) else None
                     activity_log.add(
                         "warning",
@@ -296,18 +322,27 @@ class GeminiService:
                     f"Gemini request failed on {candidate} ({kind}).",
                     str(exc),
                 )
+                if kind == "auth":
+                    raise GeminiConfigurationError(
+                        f"Gemini authentication failed ({candidate}): {short_reason}."
+                    ) from exc
                 raise GeminiAPIError(
-                    f"Gemini API error ({candidate}): {exc}"
+                    f"Gemini API error ({candidate}): {short_reason}"
                 ) from exc
 
+        breakdown = (
+            "; ".join(failure_summaries)
+            if failure_summaries
+            else str(last_error or "deadline exceeded")
+        )
         activity_log.add(
             "error",
             "gemini",
             f"All candidate models failed ({', '.join(candidates)}).",
-            str(last_error or "Latency budget exceeded"),
+            breakdown,
         )
         raise GeminiAPIError(
-            f"All candidate Gemini models were unavailable ({', '.join(candidates)}): {last_error or 'deadline exceeded'}"
+            f"Gemini unavailable — {breakdown}. Try again shortly or switch models/providers."
         ) from last_error
 
     def generate_structured(
@@ -317,12 +352,16 @@ class GeminiService:
         prompt: str,
         response_model: type[T],
         temperature: float = 0.15,
+        timeout: float = 35.0,
+        deadline_seconds: float = 75.0,
     ) -> T:
         return self._call_structured(
             system_instruction=system_instruction,
             interaction_input=prompt,
             response_model=response_model,
             temperature=temperature,
+            timeout=timeout,
+            deadline_seconds=deadline_seconds,
         )
 
     def generate_structured_from_pdf(

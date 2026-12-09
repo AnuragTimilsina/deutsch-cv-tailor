@@ -1400,3 +1400,29 @@ def test_multi_llm_api_health_test_and_ollama_endpoints(monkeypatch) -> None:
     assert ok_test.status_code == 200, ok_test.text
     assert ok_test.json()["ok"] is True
     assert ok_test.json()["provider"] == "ollama"
+
+    # 4. Gemini multi-model fallback failure surfaces exact per-model reasons (429 / 503 / timeout)
+    def _fake_call_for_model(self, *, model, **kwargs):
+        if model == "gemini-4-neon":
+            raise RuntimeError(
+                "Error code: 429 - Rate limit exceeded (limit: 0 input tokens per minute on Free Tier)"
+            )
+        if model == "gemini-3.5-flash-lite":
+            raise RuntimeError("Error code: 503 - currently experiencing high demand")
+        raise TimeoutError("Request timed out.")
+
+    monkeypatch.setattr(GeminiService, "_call_structured_for_model", _fake_call_for_model)
+    monkeypatch.setattr(GeminiService, "_get_client", lambda self: object())
+    fail_resp = client.post(
+        "/api/llm/test",
+        headers={
+            "X-LLM-Provider": "gemini",
+            "X-LLM-Api-Key": "AIzaSyFakeKeyForTesting1234567890",
+            "X-LLM-Model": "gemini-4-neon",
+        },
+    )
+    assert fail_resp.status_code == 502
+    detail = fail_resp.json()["detail"]
+    assert "gemini-4-neon: 429 rate limit (not available on Free Tier)" in detail
+    assert "gemini-3.5-flash-lite: 503 temporary high demand" in detail
+    assert "gemini-4-hydrogen: request timed out" in detail
