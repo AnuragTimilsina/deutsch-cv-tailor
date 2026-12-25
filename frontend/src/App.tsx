@@ -1,8 +1,7 @@
-import React, { useEffect, useRef, useState } from "react";
-import { Settings, Terminal } from "lucide-react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Terminal } from "lucide-react";
 import {
   analyzeJob,
-  clearLogs,
   createSideCVText,
   deleteApplication,
   deleteProfilePhoto,
@@ -39,8 +38,21 @@ import {
 import { PreviewExportStep } from "./components/PreviewExportStep";
 import { QuestionnaireStep } from "./components/QuestionnaireStep";
 import { SettingsModal } from "./components/SettingsModal";
+import {
+  DEFAULT_GERMAN_OPTIONS,
+  DEFAULT_LANGUAGE_MODE,
+  DEFAULT_LAYOUT_OPTIONS,
+  EMPTY_CV,
+  EMPTY_JOB,
+  LLM_SESSION_STORAGE_KEY,
+  PROVIDER_SHORT_LABELS,
+  SETUP_DISMISSED_KEY,
+  type Step,
+  type UploadedSource,
+} from "./constants/appDefaults";
+import { useDiagnosticsLogs } from "./hooks/useDiagnosticsLogs";
+import { useTimedProgress } from "./hooks/useTimedProgress";
 import type {
-  ActivityLogEntry,
   AnalyzeResponse,
   ApplicationSummary,
   GermanCVOptions,
@@ -48,7 +60,6 @@ import type {
   LanguageMode,
   LatexTemplateSpec,
   LayoutStyleOptions,
-  LLMProviderId,
   MasterCV,
   PastedJobInput,
   QAMemoryEntry,
@@ -58,139 +69,34 @@ import type {
   SingleLanguage,
   TailorResponse,
 } from "./types";
+import {
+  checkProviderReady,
+  loadStoredLLMSession,
+  mergeBackendDefaults,
+  sessionStore,
+} from "./utils/llmSession";
 
-const EMPTY_CV: MasterCV = {
-  contact: {
-    full_name: "",
-    headline: "",
-    email: "",
-    phone: "",
-    location: "",
-    linkedin: "",
-    github: "",
-    website: "",
-    date_of_birth: "",
-    nationality: "",
-    work_permit: "",
-  },
-  summary: "",
-  experience: [],
-  education: [],
-  projects: [],
-  publications: [],
-  skills: [],
-  languages: [],
-  certifications: [],
-  hobbies: [],
-  additional_notes: "",
-};
-
-type Step = 1 | 2 | 3 | 4;
-
-const LLM_SESSION_STORAGE_KEY = "deutsch_cv_tailor_llm_session_v1";
-const SETUP_DISMISSED_KEY = "deutsch_cv_tailor_setup_dismissed_v1";
-
-const PROVIDER_SHORT_LABELS: Record<LLMProviderId, string> = {
-  gemini: "Gemini",
-  openai: "OpenAI",
-  anthropic: "Claude",
-  ollama: "Ollama",
-  openai_compatible: "OpenAI-Compat",
-};
-
-const DEFAULT_LLM_SESSION: SessionLLMConfig = {
-  provider: "gemini",
-  apiKeys: {},
-  models: { gemini: "gemini-3.5-flash-lite" },
-  baseUrls: {
-    ollama: "http://127.0.0.1:11434",
-    openai_compatible: "https://openrouter.ai/api/v1",
-  },
-};
-
-function loadStoredLLMSession(): SessionLLMConfig {
-  try {
-    const raw = window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY);
-    if (!raw) return DEFAULT_LLM_SESSION;
-    const parsed = JSON.parse(raw) as Partial<SessionLLMConfig>;
-    if (!parsed || typeof parsed !== "object") return DEFAULT_LLM_SESSION;
-    const validProviders: LLMProviderId[] = [
-      "gemini",
-      "openai",
-      "anthropic",
-      "ollama",
-      "openai_compatible",
-    ];
-    const provider = validProviders.includes(parsed.provider as LLMProviderId)
-      ? (parsed.provider as LLMProviderId)
-      : "gemini";
-    return {
-      provider,
-      apiKeys: parsed.apiKeys && typeof parsed.apiKeys === "object" ? parsed.apiKeys : {},
-      models: parsed.models && typeof parsed.models === "object" ? parsed.models : {},
-      baseUrls:
-        parsed.baseUrls && typeof parsed.baseUrls === "object"
-          ? { ...DEFAULT_LLM_SESSION.baseUrls, ...parsed.baseUrls }
-          : { ...DEFAULT_LLM_SESSION.baseUrls },
-    };
-  } catch {
-    return DEFAULT_LLM_SESSION;
-  }
-}
-
-function checkProviderReady(
-  sess: SessionLLMConfig,
-  h: HealthStatus | null
-): boolean {
-  const pid = sess.provider || "gemini";
-  if (pid === "ollama") return true;
-  const sessionKey = (sess.apiKeys[pid] || "").trim();
-  if (sessionKey) return true;
-  const envConfigured = Boolean(
-    h?.providers?.[pid]?.configured || (pid === "gemini" && h?.gemini_configured)
-  );
-  if (envConfigured) return true;
-  if (pid === "openai_compatible") {
-    const baseUrl = (
-      sess.baseUrls.openai_compatible ||
-      h?.providers?.openai_compatible?.default_base_url ||
-      ""
-    ).trim();
-    if (/^http:\/\/(127\.0\.0\.1|localhost)/i.test(baseUrl)) {
-      return true;
-    }
-  }
-  return false;
-}
+import { SplashScreen } from "./components/SplashScreen";
 
 export default function App() {
+  // --- Navigation & global feedback ---
   const [step, setStep] = useState<Step>(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  // --- Provider health, settings modal & session config ---
   const [health, setHealth] = useState<HealthStatus | null>(null);
+  const [booting, setBooting] = useState(true);
+  const [splashVisible, setSplashVisible] = useState(true);
+  const [bootStatus, setBootStatus] = useState("Checking engine & vault...");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [setupPrompt, setSetupPrompt] = useState<string | null>(null);
-  const [logsOpen, setLogsOpen] = useState(false);
-  const [logs, setLogs] = useState<ActivityLogEntry[]>([]);
-  const [session, setSession] = useState<SessionLLMConfig>(() =>
-    loadStoredLLMSession()
-  );
+  const [session, setSession] = useState<SessionLLMConfig>(loadStoredLLMSession);
   const sessionRef = useRef(session);
   sessionRef.current = session;
 
-  useEffect(() => {
-    try {
-      window.sessionStorage.setItem(
-        LLM_SESSION_STORAGE_KEY,
-        JSON.stringify(session)
-      );
-    } catch {
-      // ignore storage quota errors
-    }
-  }, [session]);
-
+  // --- Persistent profile assets & history ---
   const [masterCV, setMasterCV] = useState<MasterCV>(EMPTY_CV);
   const [sideCVs, setSideCVs] = useState<SideCV[]>([]);
   const [qaMemory, setQaMemory] = useState<QAMemoryEntry[]>([]);
@@ -199,78 +105,53 @@ export default function App() {
   const [hasPhoto, setHasPhoto] = useState(false);
   const [photoVersion, setPhotoVersion] = useState(0);
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
-  const [layoutOptions, setLayoutOptions] = useState<LayoutStyleOptions>({
-    template_id: "ats_classic",
-    accent_color: "#183A63",
-    include_photo: false,
-    photo_shape: "rounded",
-  });
+  const [uploadedSource, setUploadedSource] = useState<UploadedSource | null>(null);
 
-  const [job, setJob] = useState<PastedJobInput>({
-    description: "",
-    role_title: "",
-    company: "",
-    source_url: "",
-  });
-  const [languageMode, setLanguageMode] = useState<LanguageMode>("both");
-  const [germanOptions, setGermanOptions] = useState<GermanCVOptions>({
-    include_photo_placeholder: false,
-    include_personal_details: false,
-    include_signature_block: true,
-    signature_place: "",
-    signature_date: "",
-  });
-
+  // --- Active application tailoring state (Steps 2–4) ---
+  const [job, setJob] = useState<PastedJobInput>(EMPTY_JOB);
+  const [languageMode, setLanguageMode] =
+    useState<LanguageMode>(DEFAULT_LANGUAGE_MODE);
+  const [germanOptions, setGermanOptions] =
+    useState<GermanCVOptions>(DEFAULT_GERMAN_OPTIONS);
+  const [layoutOptions, setLayoutOptions] =
+    useState<LayoutStyleOptions>(DEFAULT_LAYOUT_OPTIONS);
   const [analysis, setAnalysis] = useState<AnalyzeResponse | null>(null);
   const [answers, setAnswers] = useState<QuestionnaireAnswer[]>([]);
   const [saveToMemory, setSaveToMemory] = useState(true);
   const [tailorResult, setTailorResult] = useState<TailorResponse | null>(null);
   const [optimizationRevision, setOptimizationRevision] = useState(0);
 
-  const [importProgress, setImportProgress] =
-    useState<ImportProgressState | null>(null);
-  const [pipelineTask, setPipelineTask] = useState<PipelineTaskState | null>(
-    null
-  );
-  const [uploadedSource, setUploadedSource] = useState<{
-    filename: string;
-    isPdf: boolean;
-    objectUrl?: string;
-    textContent?: string;
-  } | null>(null);
-  const importAbortRef = useRef<AbortController | null>(null);
-  const taskAbortRef = useRef<AbortController | null>(null);
+  // --- Progress runners & race-condition guards ---
+  const {
+    logs,
+    setLogs,
+    logsOpen,
+    setLogsOpen,
+    toggleLogs,
+    refreshLogs,
+    handleClearLogs,
+    errorCount,
+    warningCount,
+  } = useDiagnosticsLogs();
+  const importRunner = useTimedProgress<ImportProgressState>();
+  const pipelineRunner = useTimedProgress<PipelineTaskState>();
   const loadAppSeqRef = useRef(0);
   const uploadedUrlRef = useRef<string | null>(null);
   uploadedUrlRef.current = uploadedSource?.objectUrl ?? null;
 
+  // Keep LLM session persisted in sessionStorage
+  useEffect(() => {
+    sessionStore.set(LLM_SESSION_STORAGE_KEY, JSON.stringify(session));
+  }, [session]);
+
+  // Revoke any local PDF blob URL on unmount
   useEffect(() => {
     return () => {
-      importAbortRef.current?.abort();
-      taskAbortRef.current?.abort();
-      if (uploadedUrlRef.current) {
-        URL.revokeObjectURL(uploadedUrlRef.current);
-      }
+      if (uploadedUrlRef.current) URL.revokeObjectURL(uploadedUrlRef.current);
     };
   }, []);
 
-  const refreshLogs = async () => {
-    try {
-      setLogs(await fetchLogs(50));
-    } catch {
-      // ignore if backend unreachable
-    }
-  };
-
-  const handleClearLogs = async () => {
-    try {
-      await clearLogs();
-      setLogs([]);
-    } catch {
-      // ignore
-    }
-  };
-
+  // Initial bootstrap: load health, profile, history, logs, and templates in parallel
   useEffect(() => {
     let ignored = false;
     const controller = new AbortController();
@@ -289,48 +170,17 @@ export default function App() {
         const h = hRes.value;
         setHealth(h);
 
-        // Sync default provider/models from backend .env if user hasn't picked a custom session yet
-        const hasStoredSession = Boolean(
-          window.sessionStorage.getItem(LLM_SESSION_STORAGE_KEY)
-        );
-        let mergedSession = sessionRef.current;
-        if (!hasStoredSession) {
-          const defProvider: LLMProviderId = h.default_provider || "gemini";
-          const nextModels: Partial<Record<LLMProviderId, string>> = {
-            ...mergedSession.models,
-          };
-          const nextBaseUrls: Partial<Record<LLMProviderId, string>> = {
-            ...mergedSession.baseUrls,
-          };
-          if (h.providers) {
-            (Object.keys(h.providers) as LLMProviderId[]).forEach((pid) => {
-              const info = h.providers?.[pid];
-              if (info?.default_model && !nextModels[pid]) {
-                nextModels[pid] = info.default_model;
-              }
-              if (info?.default_base_url && !nextBaseUrls[pid]) {
-                nextBaseUrls[pid] = info.default_base_url;
-              }
-            });
-          } else if (h.default_model) {
-            nextModels.gemini = h.default_model;
-          }
-          mergedSession = {
-            ...mergedSession,
-            provider: defProvider,
-            models: nextModels,
-            baseUrls: nextBaseUrls,
-          };
-          setSession(mergedSession);
+        let activeSession = sessionRef.current;
+        if (!sessionStore.get(LLM_SESSION_STORAGE_KEY)) {
+          activeSession = mergeBackendDefaults(activeSession, h);
+          setSession(activeSession);
         }
 
-        // Auto-open dismissible AI Setup pop-up on first load if no provider is configured in .env
-        const alreadyDismissed =
-          window.sessionStorage.getItem(SETUP_DISMISSED_KEY) === "1";
+        const alreadyDismissed = sessionStore.get(SETUP_DISMISSED_KEY) === "1";
         if (
           !alreadyDismissed &&
           !h.any_provider_configured &&
-          !checkProviderReady(mergedSession, h)
+          !checkProviderReady(activeSession, h)
         ) {
           setSetupPrompt(
             "No AI API key was found in backend/.env. Paste an API key for Gemini, OpenAI, Claude, or OpenRouter — or pick local Ollama to run offline."
@@ -338,6 +188,7 @@ export default function App() {
           setSettingsOpen(true);
         }
       }
+
       if (pRes.status === "fulfilled") {
         const profile = pRes.value;
         setMasterCV(profile.master_cv);
@@ -349,15 +200,10 @@ export default function App() {
           setLayoutOptions((prev) => ({ ...prev, include_photo: true }));
         }
       }
-      if (aRes.status === "fulfilled") {
-        setApplications(aRes.value);
-      }
-      if (lRes.status === "fulfilled") {
-        setLogs(lRes.value);
-      }
-      if (tRes.status === "fulfilled") {
-        setTemplates(tRes.value);
-      }
+
+      if (aRes.status === "fulfilled") setApplications(aRes.value);
+      if (lRes.status === "fulfilled") setLogs(lRes.value);
+      if (tRes.status === "fulfilled") setTemplates(tRes.value);
 
       if (hRes.status === "rejected" && pRes.status === "rejected") {
         const reason = hRes.reason;
@@ -374,9 +220,11 @@ export default function App() {
       ignored = true;
       controller.abort();
     };
-  }, []);
+  }, [setLogs]);
 
-  /** Refreshes Side CVs, Q&A memory, photo flag, and history without overwriting unsaved Master CV edits. */
+  // --- Shared action wrappers ---
+
+  /** Refreshes side CVs, Q&A memory, photo state, and history without clobbering draft CV edits. */
   const refreshProfileAndApps = async () => {
     const [profile, apps] = await Promise.all([
       fetchProfile(),
@@ -388,7 +236,8 @@ export default function App() {
     setApplications(apps);
   };
 
-  const wrap = async (fn: () => Promise<void>) => {
+  /** Executes a standard API action with busy state, error reporting, and log refresh. */
+  const runAction = async (fn: () => Promise<void>) => {
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -403,41 +252,52 @@ export default function App() {
     }
   };
 
-  const handleSaveMaster = () =>
-    wrap(async () => {
-      await saveMasterCV(masterCV);
-      setNotice("Master CV saved locally.");
-    });
+  /** Executes a multi-stage LLM/LaTeX task with an abortable progress card. */
+  const runWithPipeline = async (
+    config: {
+      title: string;
+      subtitle: string;
+      stages: [string, string, string, string];
+      stageTimings?: [number, number, number];
+    },
+    fn: (signal: AbortSignal) => Promise<void>
+  ) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    window.scrollTo({ top: 0, behavior: "smooth" });
 
-  const handleClearMaster = () =>
-    wrap(async () => {
-      const prevCV = masterCV;
-      await saveMasterCV(EMPTY_CV);
-      setMasterCV(EMPTY_CV);
-      if (uploadedSource?.objectUrl) {
-        URL.revokeObjectURL(uploadedSource.objectUrl);
-      }
-      setUploadedSource(null);
-      if (prevCV) {
-        setNotice("Master CV cleared.");
-      }
-    });
+    const signal = pipelineRunner.start(
+      {
+        title: config.title,
+        subtitle: config.subtitle,
+        stages: config.stages,
+      },
+      config.stageTimings
+    );
 
-  const handleCancelImport = () => {
-    importAbortRef.current?.abort();
-    importAbortRef.current = null;
-    setImportProgress(null);
-    setBusy(false);
-    setNotice("CV import cancelled.");
+    try {
+      await fn(signal);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setNotice("Operation cancelled.");
+      } else {
+        setError(err instanceof Error ? err.message : "Operation failed");
+        setLogsOpen(true);
+      }
+    } finally {
+      pipelineRunner.stop();
+      setBusy(false);
+      void refreshLogs();
+    }
   };
 
+  // --- Provider readiness & settings ---
   const activeProviderReady = checkProviderReady(session, health);
   const activeProviderLabel = PROVIDER_SHORT_LABELS[session.provider] || "AI";
 
   const ensureProviderReady = (actionLabel: string): boolean => {
-    if (checkProviderReady(session, health)) {
-      return true;
-    }
+    if (checkProviderReady(session, health)) return true;
     setSetupPrompt(
       `Enter your ${activeProviderLabel} API key (or switch to local Ollama) to ${actionLabel}.`
     );
@@ -448,11 +308,31 @@ export default function App() {
   const handleCloseSettings = () => {
     setSettingsOpen(false);
     setSetupPrompt(null);
-    try {
-      window.sessionStorage.setItem(SETUP_DISMISSED_KEY, "1");
-    } catch {
-      // ignore
-    }
+    sessionStore.set(SETUP_DISMISSED_KEY, "1");
+  };
+
+  // --- Step 1: Master CV, side CVs, Q&A memory & photo ---
+  const handleSaveMaster = () =>
+    runAction(async () => {
+      await saveMasterCV(masterCV);
+      setNotice("Master CV saved locally.");
+    });
+
+  const handleClearMaster = () =>
+    runAction(async () => {
+      await saveMasterCV(EMPTY_CV);
+      setMasterCV(EMPTY_CV);
+      if (uploadedSource?.objectUrl) {
+        URL.revokeObjectURL(uploadedSource.objectUrl);
+      }
+      setUploadedSource(null);
+      setNotice("Master CV cleared.");
+    });
+
+  const handleCancelImport = () => {
+    importRunner.cancel();
+    setBusy(false);
+    setNotice("CV import cancelled.");
   };
 
   const handleImportMaster = async (file: File) => {
@@ -461,35 +341,20 @@ export default function App() {
     setError(null);
     setNotice(null);
 
-    const controller = new AbortController();
-    importAbortRef.current = controller;
-
-    setImportProgress({
-      active: true,
-      filename: file.name,
-      fileSizeBytes: file.size,
-      stage: 1,
-      elapsedSeconds: 0,
-    });
-
-    const startMs = Date.now();
-    const timer = window.setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      setImportProgress((prev) => {
-        if (!prev) return null;
-        const stage: 1 | 2 | 3 | 4 =
-          elapsed < 2 ? 1 : elapsed < 6 ? 2 : elapsed < 14 ? 3 : 4;
-        return { ...prev, elapsedSeconds: elapsed, stage };
-      });
-    }, 500);
+    const signal = importRunner.start(
+      { active: true, filename: file.name, fileSizeBytes: file.size },
+      [2, 6, 14]
+    );
 
     try {
       const isPdf =
         file.type === "application/pdf" ||
         file.name.toLowerCase().endsWith(".pdf");
+
       if (uploadedSource?.objectUrl) {
         URL.revokeObjectURL(uploadedSource.objectUrl);
       }
+
       if (isPdf) {
         setUploadedSource({
           filename: file.name,
@@ -497,15 +362,14 @@ export default function App() {
           objectUrl: URL.createObjectURL(file),
         });
       } else {
-        const textContent = await file.text();
         setUploadedSource({
           filename: file.name,
           isPdf: false,
-          textContent,
+          textContent: await file.text(),
         });
       }
 
-      const parsed = await importMasterCVFile(file, session, controller.signal);
+      const parsed = await importMasterCVFile(file, session, signal);
       setMasterCV(parsed);
       setNotice(
         `Extracted Master CV from ${file.name} (${parsed.experience.length} roles, ${parsed.education.length} education, ${parsed.projects.length} projects).`
@@ -518,49 +382,47 @@ export default function App() {
         setLogsOpen(true);
       }
     } finally {
-      window.clearInterval(timer);
-      importAbortRef.current = null;
-      setImportProgress(null);
+      importRunner.stop();
       setBusy(false);
       void refreshLogs();
     }
   };
 
   const handleUploadSideCV = (label: string, file: File) =>
-    wrap(async () => {
+    runAction(async () => {
       await uploadSideCVFile(label, file, session);
       await refreshProfileAndApps();
       setNotice(`Added Side CV "${label}".`);
     });
 
   const handleCreateSideCVText = (label: string, content: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await createSideCVText(label, content);
       await refreshProfileAndApps();
       setNotice(`Added Side CV "${label}".`);
     });
 
   const handleToggleSideCV = (id: string, active: boolean) =>
-    wrap(async () => {
+    runAction(async () => {
       await toggleSideCV(id, active);
       await refreshProfileAndApps();
     });
 
   const handleDeleteSideCV = (id: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await deleteSideCV(id);
       await refreshProfileAndApps();
     });
 
   const handleUpdateQA = (id: string, answer: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await updateQAMemory(id, answer);
       await refreshProfileAndApps();
       setNotice("Updated Q&A memory answer.");
     });
 
   const handleDeleteQA = (id: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await deleteQAMemory(id);
       await refreshProfileAndApps();
     });
@@ -575,6 +437,7 @@ export default function App() {
     await uploadProfilePhoto(blob, filename, aspect);
     setHasPhoto(true);
     setPhotoVersion((v) => v + 1);
+
     const activeSpec = templates.find((t) => t.id === layoutOptions.template_id);
     if (!activeSpec || activeSpec.supports_photo) {
       setLayoutOptions((prev) => ({
@@ -583,6 +446,7 @@ export default function App() {
         photo_shape: aspect === "square" ? "circle" : prev.photo_shape,
       }));
     }
+
     setNotice(
       "Saved CV photo locally in data/profile_photo.jpg. Photo-capable layouts will include it automatically."
     );
@@ -590,7 +454,7 @@ export default function App() {
   };
 
   const handleDeletePhoto = () =>
-    wrap(async () => {
+    runAction(async () => {
       await deleteProfilePhoto();
       setHasPhoto(false);
       setPhotoVersion((v) => v + 1);
@@ -598,90 +462,18 @@ export default function App() {
       setNotice("Removed saved CV photo.");
     });
 
-  const handleLatexSourceUpdated = React.useCallback(
-    (lang: SingleLanguage, latexSource: string) => {
-      setTailorResult((prev) => {
-        if (!prev) return prev;
-        return {
-          ...prev,
-          latex_sources: {
-            ...prev.latex_sources,
-            [lang]: latexSource,
-          },
-        };
-      });
-    },
-    []
+  // --- Steps 2–4: Analyze, tailor & ATS optimization ---
+  const activeSideCVCount = useMemo(
+    () => sideCVs.filter((s) => s.active).length,
+    [sideCVs]
   );
-
-  const handleCancelPipeline = () => {
-    taskAbortRef.current?.abort();
-    taskAbortRef.current = null;
-    setPipelineTask(null);
-    setBusy(false);
-  };
-
-  const runWithPipeline = async (
-    config: {
-      title: string;
-      subtitle: string;
-      stages: [string, string, string, string];
-      stageTimings?: [number, number, number];
-    },
-    fn: (signal: AbortSignal) => Promise<void>
-  ) => {
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-
-    const controller = new AbortController();
-    taskAbortRef.current = controller;
-
-    setPipelineTask({
-      title: config.title,
-      subtitle: config.subtitle,
-      stages: config.stages,
-      stage: 1,
-      elapsedSeconds: 0,
-    });
-    window.scrollTo({ top: 0, behavior: "smooth" });
-
-    const [t2, t3, t4] = config.stageTimings ?? [2, 6, 12];
-    const startMs = Date.now();
-    const timer = window.setInterval(() => {
-      const elapsed = Math.floor((Date.now() - startMs) / 1000);
-      setPipelineTask((prev) => {
-        if (!prev) return null;
-        const stage: 1 | 2 | 3 | 4 =
-          elapsed < t2 ? 1 : elapsed < t3 ? 2 : elapsed < t4 ? 3 : 4;
-        return { ...prev, elapsedSeconds: elapsed, stage };
-      });
-    }, 500);
-
-    try {
-      await fn(controller.signal);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") {
-        setNotice("Operation cancelled.");
-      } else {
-        setError(err instanceof Error ? err.message : "Operation failed");
-        setLogsOpen(true);
-      }
-    } finally {
-      window.clearInterval(timer);
-      taskAbortRef.current = null;
-      setPipelineTask(null);
-      setBusy(false);
-      void refreshLogs();
-    }
-  };
 
   const handleAnalyze = () => {
     if (!ensureProviderReady("analyze the job description")) return;
     return runWithPipeline(
       {
         title: "Analyzing Job Description & Skill Gaps",
-        subtitle: `Comparing Master CV + ${sideCVs.filter((s) => s.active).length} Side CV(s) against pasted JD`,
+        subtitle: `Comparing Master CV + ${activeSideCVCount} Side CV(s) against pasted JD`,
         stages: [
           "Parsing job requirements",
           "Checking Master & Side CVs",
@@ -786,24 +578,16 @@ export default function App() {
           signal
         );
 
-        setTailorResult((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            tailored_cvs: {
-              ...prev.tailored_cvs,
-              [lang]: opt.tailored_cv,
-            },
-            latex_sources: {
-              ...prev.latex_sources,
-              [lang]: opt.latex_source,
-            },
-            ats_reports: {
-              ...prev.ats_reports,
-              [lang]: opt.ats_report,
-            },
-          };
-        });
+        setTailorResult((prev) =>
+          prev
+            ? {
+              ...prev,
+              tailored_cvs: { ...prev.tailored_cvs, [lang]: opt.tailored_cv },
+              latex_sources: { ...prev.latex_sources, [lang]: opt.latex_source },
+              ats_reports: { ...prev.ats_reports, [lang]: opt.ats_report },
+            }
+            : null
+        );
         setOptimizationRevision((r) => r + 1);
         setNotice(
           `Optimized ${lang.toUpperCase()} CV — new ATS score: ${opt.ats_report.overall_score}%. Updated LaTeX preview is ready below.`
@@ -813,19 +597,32 @@ export default function App() {
     );
   };
 
+  const handleLatexSourceUpdated = useCallback(
+    (lang: SingleLanguage, latexSource: string) => {
+      setTailorResult((prev) =>
+        prev
+          ? {
+            ...prev,
+            latex_sources: { ...prev.latex_sources, [lang]: latexSource },
+          }
+          : null
+      );
+    },
+    []
+  );
+
+  // --- History sidebar actions ---
   const handleLoadApplication = (appId: string) =>
-    wrap(async () => {
+    runAction(async () => {
       const seq = ++loadAppSeqRef.current;
       const rec = await fetchApplication(appId);
-      if (seq !== loadAppSeqRef.current) return;
+      if (seq !== loadAppSeqRef.current) return; // Ignore stale responses
+
       setJob(rec.job);
       setLanguageMode(rec.language_mode);
-      if (rec.german_options) {
-        setGermanOptions(rec.german_options);
-      }
-      if (rec.layout_options) {
-        setLayoutOptions(rec.layout_options);
-      }
+      if (rec.german_options) setGermanOptions(rec.german_options);
+      if (rec.layout_options) setLayoutOptions(rec.layout_options);
+
       setAnalysis({
         application_id: rec.application_id,
         job_requirements: rec.job_requirements,
@@ -836,6 +633,7 @@ export default function App() {
         active_side_cvs_used: [],
       });
       setAnswers(rec.answers);
+
       if (Object.keys(rec.tailored_cvs).length > 0) {
         setTailorResult({
           application_id: rec.application_id,
@@ -853,22 +651,21 @@ export default function App() {
     });
 
   const handlePinApplication = (appId: string, pinned: boolean) =>
-    wrap(async () => {
+    runAction(async () => {
       await patchApplication(appId, { pinned });
       await refreshProfileAndApps();
     });
 
   const handleRenameApplication = (appId: string, title: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await patchApplication(appId, { custom_title: title });
       await refreshProfileAndApps();
     });
 
   const handleDeleteApplication = (appId: string) =>
-    wrap(async () => {
+    runAction(async () => {
       await deleteApplication(appId);
-      const activeId =
-        tailorResult?.application_id || analysis?.application_id;
+      const activeId = tailorResult?.application_id || analysis?.application_id;
       if (activeId === appId) {
         setAnalysis(null);
         setAnswers([]);
@@ -880,11 +677,9 @@ export default function App() {
     });
 
   const handleNewApplication = () => {
-    taskAbortRef.current?.abort();
-    taskAbortRef.current = null;
-    setPipelineTask(null);
+    pipelineRunner.cancel();
     setBusy(false);
-    setJob({ description: "", role_title: "", company: "", source_url: "" });
+    setJob(EMPTY_JOB);
     setAnalysis(null);
     setAnswers([]);
     setTailorResult(null);
@@ -893,11 +688,31 @@ export default function App() {
     setStep(2);
   };
 
+  // --- Derived view values ---
+  const activeAppId =
+    tailorResult?.application_id || analysis?.application_id || null;
+
+  const steps: Array<{ id: Step; label: string; disabled?: boolean }> = [
+    { id: 1, label: "CV Vault & Extras" },
+    { id: 2, label: "Role & Language" },
+    { id: 3, label: "Gap Check", disabled: !analysis },
+    { id: 4, label: "Preview & ATS", disabled: !tailorResult || !analysis },
+  ];
+
   return (
     <div className="app-shell">
+      {splashVisible && (
+        <SplashScreen
+          loading={booting}
+          statusText={bootStatus}
+          providerLabel={activeProviderLabel}
+          compilerName={health?.latex_compiler}
+          onDone={() => setSplashVisible(false)}
+        />
+      )}
       <HistorySidebar
         applications={applications}
-        activeAppId={tailorResult?.application_id || analysis?.application_id || null}
+        activeAppId={activeAppId}
         onSelectApplication={handleLoadApplication}
         onPinApplication={handlePinApplication}
         onRenameApplication={handleRenameApplication}
@@ -913,61 +728,42 @@ export default function App() {
       />
 
       <main className="main-area">
-        <div className="topbar">
-          <div className="stepper">
-            <button
-              className={`step-pill ${step === 1 ? "active" : ""}`}
-              onClick={() => setStep(1)}
-            >
-              <span className="step-num">1</span>
-              Master &amp; Side CVs
-            </button>
-            <button
-              className={`step-pill ${step === 2 ? "active" : ""}`}
-              onClick={() => setStep(2)}
-            >
-              <span className="step-num">2</span>
-              Job &amp; Language
-            </button>
-            <button
-              className={`step-pill ${step === 3 ? "active" : ""}`}
-              disabled={!analysis}
-              onClick={() => analysis && setStep(3)}
-            >
-              <span className="step-num">3</span>
-              Gap Q&amp;A
-            </button>
-            <button
-              className={`step-pill ${step === 4 ? "active" : ""}`}
-              disabled={!tailorResult}
-              onClick={() => tailorResult && setStep(4)}
-            >
-              <span className="step-num">4</span>
-              CV &amp; ATS
-            </button>
-          </div>
+        <header className="studio-topbar" aria-label="Workflow steps">
+          <nav className="studio-stepper" aria-label="Steps">
+            {steps.map(({ id, label, disabled }) => {
+              const isActive = step === id;
+              const isDone = !disabled && step > id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  aria-current={isActive ? "step" : undefined}
+                  className={`studio-step ${isActive ? "is-active" : ""} ${isDone ? "is-done" : ""
+                    }`}
+                  disabled={disabled}
+                  onClick={() => !disabled && setStep(id)}
+                >
+                  <span className="studio-step-num">{isDone ? "✓" : id}</span>
+                  <span>{label}</span>
+                </button>
+              );
+            })}
+          </nav>
 
           <button
-            className="btn"
-            onClick={() => {
-              const next = !logsOpen;
-              setLogsOpen(next);
-              if (next) void refreshLogs();
-            }}
+            type="button"
+            className={`studio-diag-btn ${logsOpen ? "is-open" : ""}`}
+            onClick={toggleLogs}
           >
             <Terminal size={15} />
-            Diagnostics Log
-            {logs.some((l) => l.level === "error") ? (
-              <span className="badge missing">
-                {logs.filter((l) => l.level === "error").length} err
-              </span>
-            ) : logs.some((l) => l.level === "warning") ? (
-              <span className="badge partial">
-                {logs.filter((l) => l.level === "warning").length} warn
-              </span>
+            <span>Diagnostics</span>
+            {errorCount > 0 ? (
+              <span className="studio-pill err">{errorCount}</span>
+            ) : warningCount > 0 ? (
+              <span className="studio-pill warn">{warningCount}</span>
             ) : null}
           </button>
-        </div>
+        </header>
 
         <ActivityLogPanel
           open={logsOpen}
@@ -977,10 +773,13 @@ export default function App() {
           onClose={() => setLogsOpen(false)}
         />
 
-        {pipelineTask && (
+        {pipelineRunner.state && (
           <PipelineProgressCard
-            task={pipelineTask}
-            onCancel={handleCancelPipeline}
+            task={pipelineRunner.state}
+            onCancel={() => {
+              pipelineRunner.cancel();
+              setBusy(false);
+            }}
           />
         )}
 
@@ -1002,7 +801,7 @@ export default function App() {
             qaMemory={qaMemory}
             maxSideCVs={health?.max_side_cvs ?? 3}
             busy={busy}
-            importProgress={importProgress}
+            importProgress={importRunner.state}
             uploadedSource={uploadedSource}
             onCancelImport={handleCancelImport}
             onUpdateMasterCV={setMasterCV}
@@ -1028,7 +827,7 @@ export default function App() {
             job={job}
             languageMode={languageMode}
             germanOptions={germanOptions}
-            activeSideCVCount={sideCVs.filter((s) => s.active).length}
+            activeSideCVCount={activeSideCVCount}
             busy={busy}
             onChangeJob={setJob}
             onChangeLanguageMode={setLanguageMode}
@@ -1057,12 +856,12 @@ export default function App() {
           />
         )}
 
-        {step === 4 && tailorResult && (
+        {step === 4 && tailorResult && analysis && (
           <PreviewExportStep
             result={tailorResult}
-            germanOptions={germanOptions}
             templates={templates}
             layoutOptions={layoutOptions}
+            germanOptions={germanOptions}
             hasPhoto={hasPhoto}
             photoVersion={photoVersion}
             busy={busy}
@@ -1070,62 +869,27 @@ export default function App() {
             onChangeLayout={setLayoutOptions}
             onOpenPhotoUpload={() => setPhotoModalOpen(true)}
             onDeletePhoto={handleDeletePhoto}
+            onOptimize={handleOptimizeATS}
             onLatexSourceUpdated={handleLatexSourceUpdated}
             onBack={() => setStep(3)}
-            onOptimize={handleOptimizeATS}
           />
         )}
       </main>
 
-      <PhotoCropModal
-        open={photoModalOpen}
-        defaultAspect={
-          layoutOptions.template_id === "sidebar_modern" ||
-          layoutOptions.photo_shape === "circle"
-            ? "square"
-            : "portrait"
-        }
-        busy={busy}
-        onClose={() => setPhotoModalOpen(false)}
-        onSaveCropped={handleSavePhoto}
-      />
-
       <SettingsModal
         open={settingsOpen}
-        onClose={handleCloseSettings}
-        session={session}
-        onChange={setSession}
-        health={health}
         setupPrompt={setupPrompt}
+        session={session}
+        health={health}
+        onChange={(next) => setSession(next)}
+        onClose={handleCloseSettings}
       />
 
-      {/* Sticky mobile/tablet bottom status & settings bar (visible <= 980px) */}
-      <div className="mobile-status-bar">
-        <div className="row" style={{ gap: 10 }}>
-          <span className="row" style={{ gap: 5, fontSize: "0.76rem" }}>
-            <span
-              className={`status-dot ${health?.latex_compiler ? "ok" : "warn"}`}
-            />
-            {health?.latex_compiler || "No LaTeX"}
-          </span>
-          <span className="row" style={{ gap: 5, fontSize: "0.76rem" }}>
-            <span
-              className={`status-dot ${activeProviderReady ? "ok" : "warn"}`}
-            />
-            {activeProviderReady ? `${activeProviderLabel} OK` : "Set Key"}
-          </span>
-        </div>
-        <button
-          className="btn"
-          onClick={() => {
-            setSetupPrompt(null);
-            setSettingsOpen(true);
-          }}
-        >
-          <Settings size={14} />
-          AI &amp; Keys
-        </button>
-      </div>
+      <PhotoCropModal
+        open={photoModalOpen}
+        onSaveCropped={handleSavePhoto}
+        onClose={() => setPhotoModalOpen(false)}
+      />
     </div>
   );
 }

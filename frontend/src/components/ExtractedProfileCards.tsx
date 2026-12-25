@@ -1,13 +1,131 @@
 import React, { useEffect, useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  Award,
+  BookOpen,
+  Briefcase,
+  Check,
+  FolderGit2,
+  Globe,
+  Heart,
+  Pencil,
+  Plus,
+  Trash2,
+  User,
+  Wrench,
+  X,
+} from "lucide-react";
 import type { MasterCV } from "../types";
 
-/** Non-lossy multi-line editor: preserves trailing newlines/spaces while typing, commits cleanly on blur. */
+const PROFILE_CARDS_CSS = `
+  .epc-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .epc-section-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    margin-bottom: 8px;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-alt);
+    border: 1px solid var(--border);
+    border-left: 3px solid var(--royal);
+  }
+
+  .epc-section-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--text);
+  }
+
+  .epc-card {
+    padding: 13px 15px;
+    margin-bottom: 8px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background-color: var(--surface);
+    transition: border-color var(--t-fast) ease, background-color var(--t-fast) ease;
+  }
+
+  .epc-card:last-child {
+    margin-bottom: 0;
+  }
+
+  .epc-card.editing {
+    border-color: #93c5fd;
+    border-left: 3px solid var(--royal);
+    background-color: var(--surface-tint);
+  }
+
+  .epc-card-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .epc-meta-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  .epc-bullets {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    font-size: 0.85rem;
+    line-height: 1.5;
+    color: var(--text);
+  }
+
+  .epc-bullets li + li {
+    margin-top: 3px;
+  }
+
+  .epc-inline-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 0.77rem;
+    font-weight: 600;
+    background-color: var(--surface-tint);
+    color: var(--royal-deep);
+    border: 1px solid #bfdbfe;
+  }
+
+  .epc-chip-remove {
+    border: none;
+    background: transparent;
+    color: inherit;
+    padding: 0;
+    display: inline-flex;
+    cursor: pointer;
+    opacity: 0.75;
+  }
+
+  .epc-chip-remove:hover {
+    opacity: 1;
+  }
+`;
+
+/** Non-lossy multi-line editor: preserves trailing newlines/spaces while typing, commits on blur. */
 const LinesTextarea: React.FC<{
   rows?: number;
   value: string[];
+  placeholder?: string;
   onCommit: (lines: string[]) => void;
-}> = ({ rows = 4, value, onCommit }) => {
+}> = ({ rows = 4, value, placeholder, onCommit }) => {
   const joined = value.join("\n");
   const [draft, setDraft] = useState(joined);
   const [focused, setFocused] = useState(false);
@@ -20,6 +138,7 @@ const LinesTextarea: React.FC<{
     <textarea
       rows={rows}
       value={draft}
+      placeholder={placeholder}
       onFocus={() => setFocused(true)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -35,11 +154,12 @@ const LinesTextarea: React.FC<{
   );
 };
 
-/** Non-lossy comma-separated input: preserves trailing commas while typing, commits cleanly on blur. */
+/** Non-lossy comma-separated input: preserves trailing commas while typing, commits on blur. */
 const CsvInput: React.FC<{
   value: string[];
+  placeholder?: string;
   onCommit: (items: string[]) => void;
-}> = ({ value, onCommit }) => {
+}> = ({ value, placeholder, onCommit }) => {
   const joined = value.join(", ");
   const [draft, setDraft] = useState(joined);
   const [focused, setFocused] = useState(false);
@@ -52,6 +172,7 @@ const CsvInput: React.FC<{
     <input
       type="text"
       value={draft}
+      placeholder={placeholder}
       onFocus={() => setFocused(true)}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -84,54 +205,74 @@ export const ExtractedProfileCards: React.FC<Props> = ({
   const publications = masterCV.publications || [];
   const hobbies = masterCV.hobbies || [];
 
+  const updateContact = (
+    field: keyof MasterCV["contact"],
+    value: string
+  ) => {
+    onChange({
+      ...masterCV,
+      contact: { ...masterCV.contact, [field]: value },
+    });
+  };
+
   const updateExperience = (
     idx: number,
     patch: Partial<MasterCV["experience"][number]>
   ) => {
-    const next = masterCV.experience.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onChange({ ...masterCV, experience: next });
+    onChange({
+      ...masterCV,
+      experience: masterCV.experience.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    });
   };
 
   const updateEducation = (
     idx: number,
     patch: Partial<MasterCV["education"][number]>
   ) => {
-    const next = masterCV.education.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onChange({ ...masterCV, education: next });
+    onChange({
+      ...masterCV,
+      education: masterCV.education.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    });
   };
 
   const updateProject = (
     idx: number,
     patch: Partial<MasterCV["projects"][number]>
   ) => {
-    const next = masterCV.projects.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onChange({ ...masterCV, projects: next });
+    onChange({
+      ...masterCV,
+      projects: masterCV.projects.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    });
   };
 
   const updatePublication = (
     idx: number,
     patch: Partial<MasterCV["publications"][number]>
   ) => {
-    const next = publications.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onChange({ ...masterCV, publications: next });
+    onChange({
+      ...masterCV,
+      publications: publications.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    });
   };
 
   const updateSkillGroup = (
     idx: number,
     patch: Partial<MasterCV["skills"][number]>
   ) => {
-    const next = masterCV.skills.map((item, i) =>
-      i === idx ? { ...item, ...patch } : item
-    );
-    onChange({ ...masterCV, skills: next });
+    onChange({
+      ...masterCV,
+      skills: masterCV.skills.map((item, i) =>
+        i === idx ? { ...item, ...patch } : item
+      ),
+    });
   };
 
   const addHobby = () => {
@@ -154,48 +295,65 @@ export const ExtractedProfileCards: React.FC<Props> = ({
     setNewLangName("");
   };
 
+  const contactChips = [
+    masterCV.contact.location,
+    masterCV.contact.email,
+    masterCV.contact.phone,
+    masterCV.contact.github,
+    masterCV.contact.linkedin,
+    masterCV.contact.website,
+  ].filter(Boolean);
+
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+    <div className="epc-stack">
+      <style>{PROFILE_CARDS_CSS}</style>
+
       {/* Contact & Summary */}
-      <div className="entity-card">
-        <div className="entity-card-title">
-          <strong>{masterCV.contact.full_name || "Unnamed Candidate"}</strong>
-          <div className="row" style={{ gap: 6 }}>
-            <span className="mono-tag">CONTACT</span>
-            <button
-              className="btn"
-              style={{ padding: "4px 8px", fontSize: "0.75rem" }}
-              onClick={() =>
-                setEditingKey(editingKey === "contact" ? null : "contact")
-              }
-            >
-              {editingKey === "contact" ? (
-                <>
-                  <Check size={12} /> Done
-                </>
-              ) : (
-                <>
-                  <Pencil size={12} /> Edit
-                </>
-              )}
-            </button>
+      <div className={`epc-card ${editingKey === "contact" ? "editing" : ""}`}>
+        <div className="epc-card-head">
+          <div className="row" style={{ gap: 8 }}>
+            <User size={16} color="var(--royal)" />
+            <strong style={{ fontSize: "0.98rem" }}>
+              {masterCV.contact.full_name || "Unnamed Candidate"}
+            </strong>
+            <span className="mono-tag">IDENTITY</span>
           </div>
+          <button
+            type="button"
+            className="btn"
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
+            onClick={() =>
+              setEditingKey(editingKey === "contact" ? null : "contact")
+            }
+          >
+            {editingKey === "contact" ? (
+              <>
+                <Check size={12} /> Done
+              </>
+            ) : (
+              <>
+                <Pencil size={12} /> Edit
+              </>
+            )}
+          </button>
         </div>
 
         {editingKey === "contact" ? (
-          <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+          <div
+            style={{
+              display: "flex",
+              flexDirection: "column",
+              gap: 8,
+              marginTop: 10,
+            }}
+          >
             <div className="grid-2">
               <label className="field">
                 Full Name
                 <input
                   type="text"
                   value={masterCV.contact.full_name}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, full_name: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("full_name", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -203,12 +361,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.headline}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, headline: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("headline", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -216,12 +369,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="email"
                   value={masterCV.contact.email}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, email: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("email", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -229,12 +377,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.location}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, location: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("location", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -242,12 +385,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.phone}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, phone: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("phone", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -255,12 +393,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.github}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, github: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("github", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -268,12 +401,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.linkedin}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, linkedin: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("linkedin", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -281,12 +409,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.website}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: { ...masterCV.contact, website: e.target.value },
-                    })
-                  }
+                  onChange={(e) => updateContact("website", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -296,13 +419,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   placeholder="DD.MM.YYYY"
                   value={masterCV.contact.date_of_birth}
                   onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: {
-                        ...masterCV.contact,
-                        date_of_birth: e.target.value,
-                      },
-                    })
+                    updateContact("date_of_birth", e.target.value)
                   }
                 />
               </label>
@@ -311,15 +428,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.nationality}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: {
-                        ...masterCV.contact,
-                        nationality: e.target.value,
-                      },
-                    })
-                  }
+                  onChange={(e) => updateContact("nationality", e.target.value)}
                 />
               </label>
               <label className="field">
@@ -327,15 +436,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                 <input
                   type="text"
                   value={masterCV.contact.work_permit}
-                  onChange={(e) =>
-                    onChange({
-                      ...masterCV,
-                      contact: {
-                        ...masterCV.contact,
-                        work_permit: e.target.value,
-                      },
-                    })
-                  }
+                  onChange={(e) => updateContact("work_permit", e.target.value)}
                 />
               </label>
             </div>
@@ -355,31 +456,32 @@ export const ExtractedProfileCards: React.FC<Props> = ({
             {masterCV.contact.headline && (
               <div
                 style={{
-                  fontSize: "0.88rem",
-                  color: "var(--primary)",
-                  marginBottom: 4,
+                  fontSize: "0.86rem",
+                  fontWeight: 600,
+                  color: "var(--royal)",
+                  marginTop: 4,
                 }}
               >
                 {masterCV.contact.headline}
               </div>
             )}
-            <div className="row" style={{ gap: 6, marginBottom: 8 }}>
-              {[
-                masterCV.contact.location,
-                masterCV.contact.email,
-                masterCV.contact.phone,
-                masterCV.contact.github,
-                masterCV.contact.linkedin,
-              ]
-                .filter(Boolean)
-                .map((item, i) => (
+            {contactChips.length > 0 && (
+              <div className="epc-meta-chips">
+                {contactChips.map((item, i) => (
                   <span key={i} className="mono-tag">
                     {item}
                   </span>
                 ))}
-            </div>
+              </div>
+            )}
             {masterCV.summary && (
-              <p className="muted" style={{ margin: 0, color: "var(--text)" }}>
+              <p
+                style={{
+                  margin: "6px 0 0",
+                  fontSize: "0.85rem",
+                  lineHeight: 1.5,
+                }}
+              >
                 {masterCV.summary}
               </p>
             )}
@@ -389,13 +491,15 @@ export const ExtractedProfileCards: React.FC<Props> = ({
 
       {/* Experience */}
       <div>
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>
+        <div className="epc-section-head">
+          <h3 className="epc-section-title">
+            <Briefcase size={15} color="var(--royal)" />
             Experience ({masterCV.experience.length})
           </h3>
           <button
+            type="button"
             className="btn"
-            style={{ padding: "4px 9px", fontSize: "0.76rem" }}
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
             onClick={() => {
               const idx = masterCV.experience.length;
               onChange({
@@ -415,40 +519,55 @@ export const ExtractedProfileCards: React.FC<Props> = ({
               setEditingKey(`exp-${idx}`);
             }}
           >
-            <Plus size={13} /> Add
+            <Plus size={13} /> Add Role
           </button>
         </div>
+
         {masterCV.experience.map((exp, idx) => {
           const isEd = editingKey === `exp-${idx}`;
           return (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>
-                  {exp.role || "New Role"} ·{" "}
-                  <span style={{ color: "var(--primary)" }}>
-                    {exp.company || "Company"}
+            <div key={idx} className={`epc-card ${isEd ? "editing" : ""}`}>
+              <div className="epc-card-head">
+                <div>
+                  <strong style={{ fontSize: "0.92rem" }}>
+                    {exp.role || "New Role"}
+                  </strong>
+                  <span
+                    style={{
+                      color: "var(--royal)",
+                      fontWeight: 600,
+                      fontSize: "0.86rem",
+                    }}
+                  >
+                    {" "}
+                    · {exp.company || "Company"}
                   </span>
-                </strong>
+                  {exp.location && (
+                    <div className="muted" style={{ fontSize: "0.78rem" }}>
+                      {exp.location}
+                    </div>
+                  )}
+                </div>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                  {!isEd && (
+                  {!isEd && (exp.start_date || exp.end_date) && (
                     <span className="mono-tag">
                       {exp.start_date}
                       {exp.end_date ? ` – ${exp.end_date}` : ""}
                     </span>
                   )}
                   <button
+                    type="button"
                     className="btn"
                     style={{ padding: "4px 7px" }}
-                    title="Edit experience"
                     aria-label={`Edit ${exp.role || "experience"}`}
                     onClick={() => setEditingKey(isEd ? null : `exp-${idx}`)}
                   >
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
                   </button>
                   <button
+                    type="button"
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
-                    title="Remove experience"
                     aria-label={`Remove ${exp.role || "experience"}`}
                     onClick={() => {
                       setEditingKey(null);
@@ -471,7 +590,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
-                    marginTop: 8,
+                    marginTop: 10,
                   }}
                 >
                   <div className="grid-2">
@@ -528,7 +647,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </label>
                   </div>
                   <label className="field">
-                    Bullets (one per line)
+                    Highlights (one bullet per line)
                     <LinesTextarea
                       rows={4}
                       value={exp.bullets}
@@ -537,24 +656,13 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   </label>
                 </div>
               ) : (
-                <>
-                  {exp.location && (
-                    <div className="muted" style={{ marginBottom: 6 }}>
-                      {exp.location}
-                    </div>
-                  )}
-                  {exp.bullets.length > 0 && (
-                    <ul
-                      style={{ margin: 0, paddingLeft: 18, fontSize: "0.86rem" }}
-                    >
-                      {exp.bullets.map((b, bi) => (
-                        <li key={bi} style={{ marginBottom: 2 }}>
-                          {b}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                </>
+                exp.bullets.length > 0 && (
+                  <ul className="epc-bullets">
+                    {exp.bullets.map((b, bi) => (
+                      <li key={bi}>{b}</li>
+                    ))}
+                  </ul>
+                )
               )}
             </div>
           );
@@ -563,13 +671,15 @@ export const ExtractedProfileCards: React.FC<Props> = ({
 
       {/* Education */}
       <div>
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>
+        <div className="epc-section-head">
+          <h3 className="epc-section-title">
+            <BookOpen size={15} color="var(--royal)" />
             Education ({masterCV.education.length})
           </h3>
           <button
+            type="button"
             className="btn"
-            style={{ padding: "4px 9px", fontSize: "0.76rem" }}
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
             onClick={() => {
               const idx = masterCV.education.length;
               onChange({
@@ -591,23 +701,34 @@ export const ExtractedProfileCards: React.FC<Props> = ({
               setEditingKey(`edu-${idx}`);
             }}
           >
-            <Plus size={13} /> Add
+            <Plus size={13} /> Add Degree
           </button>
         </div>
+
         {masterCV.education.map((edu, idx) => {
           const isEd = editingKey === `edu-${idx}`;
           return (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>{edu.degree || "Degree"}</strong>
+            <div key={idx} className={`epc-card ${isEd ? "editing" : ""}`}>
+              <div className="epc-card-head">
+                <div>
+                  <strong style={{ fontSize: "0.92rem" }}>
+                    {edu.degree || "Degree"}
+                  </strong>
+                  <div className="muted" style={{ fontSize: "0.81rem" }}>
+                    {edu.institution}
+                    {edu.location ? ` · ${edu.location}` : ""}
+                    {edu.grade ? ` · Grade: ${edu.grade}` : ""}
+                  </div>
+                </div>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
-                  {!isEd && (
+                  {!isEd && (edu.start_date || edu.end_date) && (
                     <span className="mono-tag">
                       {edu.start_date}
                       {edu.end_date ? ` – ${edu.end_date}` : ""}
                     </span>
                   )}
                   <button
+                    type="button"
                     className="btn"
                     style={{ padding: "4px 7px" }}
                     aria-label={`Edit ${edu.degree || "education"}`}
@@ -616,6 +737,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
                   </button>
                   <button
+                    type="button"
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
                     aria-label={`Remove ${edu.degree || "education"}`}
@@ -640,7 +762,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
-                    marginTop: 8,
+                    marginTop: 10,
                   }}
                 >
                   <div className="grid-2">
@@ -697,7 +819,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </label>
                   </div>
                   <label className="field">
-                    Thesis
+                    Thesis / Focus
                     <input
                       type="text"
                       value={edu.thesis}
@@ -708,18 +830,11 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   </label>
                 </div>
               ) : (
-                <>
-                  <div className="muted">
-                    {edu.institution}
-                    {edu.location ? `, ${edu.location}` : ""}
-                    {edu.grade ? ` · Grade: ${edu.grade}` : ""}
+                edu.thesis && (
+                  <div style={{ fontSize: "0.83rem", marginTop: 6 }}>
+                    <strong>Thesis:</strong> {edu.thesis}
                   </div>
-                  {edu.thesis && (
-                    <div style={{ fontSize: "0.84rem", marginTop: 4 }}>
-                      <strong>Thesis:</strong> {edu.thesis}
-                    </div>
-                  )}
-                </>
+                )
               )}
             </div>
           );
@@ -728,11 +843,15 @@ export const ExtractedProfileCards: React.FC<Props> = ({
 
       {/* Projects */}
       <div>
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>Projects ({masterCV.projects.length})</h3>
+        <div className="epc-section-head">
+          <h3 className="epc-section-title">
+            <FolderGit2 size={15} color="var(--royal)" />
+            Projects ({masterCV.projects.length})
+          </h3>
           <button
+            type="button"
             className="btn"
-            style={{ padding: "4px 9px", fontSize: "0.76rem" }}
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
             onClick={() => {
               const idx = masterCV.projects.length;
               onChange({
@@ -752,20 +871,24 @@ export const ExtractedProfileCards: React.FC<Props> = ({
               setEditingKey(`proj-${idx}`);
             }}
           >
-            <Plus size={13} /> Add
+            <Plus size={13} /> Add Project
           </button>
         </div>
+
         {masterCV.projects.map((proj, idx) => {
           const isEd = editingKey === `proj-${idx}`;
           return (
-            <div key={idx} className="entity-card">
-              <div className="entity-card-title">
-                <strong>{proj.name || "Project"}</strong>
+            <div key={idx} className={`epc-card ${isEd ? "editing" : ""}`}>
+              <div className="epc-card-head">
+                <strong style={{ fontSize: "0.92rem" }}>
+                  {proj.name || "Project"}
+                </strong>
                 <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                   {!isEd && proj.date && (
                     <span className="mono-tag">{proj.date}</span>
                   )}
                   <button
+                    type="button"
                     className="btn"
                     style={{ padding: "4px 7px" }}
                     aria-label={`Edit ${proj.name || "project"}`}
@@ -774,6 +897,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     {isEd ? <Check size={13} /> : <Pencil size={13} />}
                   </button>
                   <button
+                    type="button"
                     className="btn danger"
                     style={{ padding: "4px 7px" }}
                     aria-label={`Remove ${proj.name || "project"}`}
@@ -796,7 +920,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     display: "flex",
                     flexDirection: "column",
                     gap: 8,
-                    marginTop: 8,
+                    marginTop: 10,
                   }}
                 >
                   <div className="grid-2">
@@ -822,7 +946,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </label>
                   </div>
                   <label className="field">
-                    Tech Stack (comma-separated)
+                    Stack (comma-separated)
                     <CsvInput
                       value={proj.tech_stack}
                       onCommit={(tech_stack) =>
@@ -831,7 +955,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     />
                   </label>
                   <label className="field">
-                    Bullets (one per line)
+                    Highlights (one bullet per line)
                     <LinesTextarea
                       rows={3}
                       value={proj.bullets}
@@ -842,7 +966,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
               ) : (
                 <>
                   {proj.tech_stack.length > 0 && (
-                    <div className="row" style={{ gap: 5, marginBottom: 6 }}>
+                    <div className="epc-meta-chips">
                       {proj.tech_stack.map((t, ti) => (
                         <span key={ti} className="badge">
                           {t}
@@ -851,9 +975,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </div>
                   )}
                   {proj.bullets.length > 0 && (
-                    <ul
-                      style={{ margin: 0, paddingLeft: 18, fontSize: "0.85rem" }}
-                    >
+                    <ul className="epc-bullets">
                       {proj.bullets.map((b, bi) => (
                         <li key={bi}>{b}</li>
                       ))}
@@ -868,11 +990,15 @@ export const ExtractedProfileCards: React.FC<Props> = ({
 
       {/* Publications */}
       <div>
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>Publications ({publications.length})</h3>
+        <div className="epc-section-head">
+          <h3 className="epc-section-title">
+            <Award size={15} color="var(--royal)" />
+            Publications ({publications.length})
+          </h3>
           <button
+            type="button"
             className="btn"
-            style={{ padding: "4px 9px", fontSize: "0.76rem" }}
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
             onClick={() => {
               const idx = publications.length;
               onChange({
@@ -892,23 +1018,40 @@ export const ExtractedProfileCards: React.FC<Props> = ({
               setEditingKey(`pub-${idx}`);
             }}
           >
-            <Plus size={13} /> Add
+            <Plus size={13} /> Add Entry
           </button>
         </div>
+
         {publications.length === 0 ? (
-          <div className="entity-card muted">No publications yet.</div>
+          <div className="epc-card muted">No publications recorded.</div>
         ) : (
           publications.map((pub, idx) => {
             const isEd = editingKey === `pub-${idx}`;
             return (
-              <div key={idx} className="entity-card">
-                <div className="entity-card-title">
-                  <strong>{pub.title || "Publication Title"}</strong>
+              <div key={idx} className={`epc-card ${isEd ? "editing" : ""}`}>
+                <div className="epc-card-head">
+                  <div>
+                    <strong style={{ fontSize: "0.9rem" }}>
+                      {pub.title || "Publication Title"}
+                    </strong>
+                    {!isEd && pub.venue && (
+                      <div
+                        style={{
+                          fontSize: "0.82rem",
+                          color: "var(--royal)",
+                          fontWeight: 500,
+                        }}
+                      >
+                        {pub.venue}
+                      </div>
+                    )}
+                  </div>
                   <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                     {!isEd && pub.date && (
                       <span className="mono-tag">{pub.date}</span>
                     )}
                     <button
+                      type="button"
                       className="btn"
                       style={{ padding: "4px 7px" }}
                       onClick={() => setEditingKey(isEd ? null : `pub-${idx}`)}
@@ -916,16 +1059,18 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                       {isEd ? <Check size={13} /> : <Pencil size={13} />}
                     </button>
                     <button
+                      type="button"
                       className="btn danger"
                       style={{ padding: "4px 7px" }}
-                      onClick={() =>
+                      onClick={() => {
+                        setEditingKey(null);
                         onChange({
                           ...masterCV,
                           publications: publications.filter(
                             (_, i) => i !== idx
                           ),
-                        })
-                      }
+                        });
+                      }}
                     >
                       <Trash2 size={13} />
                     </button>
@@ -937,7 +1082,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                       display: "flex",
                       flexDirection: "column",
                       gap: 8,
-                      marginTop: 8,
+                      marginTop: 10,
                     }}
                   >
                     <label className="field">
@@ -985,24 +1130,13 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                   </div>
                 ) : (
                   <>
-                    {pub.venue && (
-                      <div
-                        style={{
-                          fontSize: "0.85rem",
-                          color: "var(--primary)",
-                          marginBottom: 2,
-                        }}
-                      >
-                        {pub.venue}
-                      </div>
-                    )}
                     {pub.authors && (
-                      <div className="muted" style={{ fontSize: "0.82rem" }}>
+                      <div className="muted" style={{ fontSize: "0.8rem" }}>
                         {pub.authors}
                       </div>
                     )}
                     {pub.summary && (
-                      <div style={{ fontSize: "0.84rem", marginTop: 4 }}>
+                      <div style={{ fontSize: "0.83rem", marginTop: 4 }}>
                         {pub.summary}
                       </div>
                     )}
@@ -1016,13 +1150,15 @@ export const ExtractedProfileCards: React.FC<Props> = ({
 
       {/* Technical Skills */}
       <div>
-        <div className="row-between" style={{ marginBottom: 6 }}>
-          <h3 style={{ margin: 0 }}>
-            Technical Skills ({masterCV.skills.length} Groups)
+        <div className="epc-section-head">
+          <h3 className="epc-section-title">
+            <Wrench size={15} color="var(--royal)" />
+            Skills ({masterCV.skills.length} Groups)
           </h3>
           <button
+            type="button"
             className="btn"
-            style={{ padding: "4px 9px", fontSize: "0.76rem" }}
+            style={{ padding: "4px 9px", fontSize: "0.75rem" }}
             onClick={() => {
               const idx = masterCV.skills.length;
               onChange({
@@ -1035,19 +1171,23 @@ export const ExtractedProfileCards: React.FC<Props> = ({
             <Plus size={13} /> Add Group
           </button>
         </div>
+
         {masterCV.skills.length === 0 ? (
-          <div className="entity-card muted">No skills extracted yet.</div>
+          <div className="epc-card muted">No skill groups extracted yet.</div>
         ) : (
           masterCV.skills.map((sg, idx) => {
             const isEd = editingKey === `skill-${idx}`;
             return (
-              <div key={idx} className="entity-card">
-                <div className="entity-card-title">
-                  <strong style={{ color: "var(--primary)", fontSize: "0.86rem" }}>
+              <div key={idx} className={`epc-card ${isEd ? "editing" : ""}`}>
+                <div className="epc-card-head">
+                  <strong
+                    style={{ color: "var(--royal)", fontSize: "0.88rem" }}
+                  >
                     {sg.category || "Skill Category"}
                   </strong>
                   <div className="row" style={{ gap: 6, flexShrink: 0 }}>
                     <button
+                      type="button"
                       className="btn"
                       style={{ padding: "4px 7px" }}
                       aria-label={`Edit ${sg.category || "skill group"}`}
@@ -1058,6 +1198,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                       {isEd ? <Check size={13} /> : <Pencil size={13} />}
                     </button>
                     <button
+                      type="button"
                       className="btn danger"
                       style={{ padding: "4px 7px" }}
                       aria-label={`Remove ${sg.category || "skill group"}`}
@@ -1073,13 +1214,14 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </button>
                   </div>
                 </div>
+
                 {isEd ? (
                   <div
                     style={{
                       display: "flex",
                       flexDirection: "column",
                       gap: 8,
-                      marginTop: 8,
+                      marginTop: 10,
                     }}
                   >
                     <label className="field">
@@ -1101,7 +1243,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     </label>
                   </div>
                 ) : (
-                  <div className="row" style={{ gap: 5, marginTop: 4 }}>
+                  <div className="epc-meta-chips" style={{ marginBottom: 0 }}>
                     {sg.items.map((skill, si) => (
                       <span key={si} className="badge">
                         {skill}
@@ -1116,16 +1258,18 @@ export const ExtractedProfileCards: React.FC<Props> = ({
       </div>
 
       {/* Languages */}
-      <div className="entity-card">
-        <div className="entity-card-title" style={{ marginBottom: 8 }}>
-          <strong>Languages ({masterCV.languages.length})</strong>
+      <div className="epc-card">
+        <div className="epc-section-title" style={{ marginBottom: 8 }}>
+          <Globe size={15} color="var(--royal)" />
+          Languages ({masterCV.languages.length})
         </div>
-        <div className="row" style={{ gap: 6, marginBottom: 10 }}>
+        <div className="epc-meta-chips">
           {masterCV.languages.map((l, idx) => (
-            <span key={idx} className="mono-tag row" style={{ gap: 4 }}>
-              {l.language}: {l.level}
+            <span key={idx} className="epc-inline-chip">
+              {l.language} · {l.level}
               <button
                 type="button"
+                className="epc-chip-remove"
                 aria-label={`Remove ${l.language}`}
                 onClick={() =>
                   onChange({
@@ -1133,14 +1277,6 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                     languages: masterCV.languages.filter((_, i) => i !== idx),
                   })
                 }
-                style={{
-                  border: "none",
-                  background: "transparent",
-                  cursor: "pointer",
-                  padding: 0,
-                  display: "inline-flex",
-                  color: "var(--muted)",
-                }}
               >
                 <X size={12} />
               </button>
@@ -1158,11 +1294,11 @@ export const ExtractedProfileCards: React.FC<Props> = ({
           />
           <input
             type="text"
-            placeholder="Level (C1)"
+            placeholder="CEFR / Level"
             value={newLangLevel}
             onChange={(e) => setNewLangLevel(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addLanguage()}
-            style={{ maxWidth: 90, padding: "6px 9px", fontSize: "0.82rem" }}
+            style={{ maxWidth: 96, padding: "6px 9px", fontSize: "0.82rem" }}
           />
           <button
             type="button"
@@ -1175,20 +1311,24 @@ export const ExtractedProfileCards: React.FC<Props> = ({
         </div>
       </div>
 
-      {/* Hobbies & Interests */}
-      <div className="entity-card">
-        <div className="entity-card-title" style={{ marginBottom: 8 }}>
-          <strong>Hobbies &amp; Interests ({hobbies.length})</strong>
+      {/* Interests & Hobbies */}
+      <div className="epc-card">
+        <div className="epc-section-title" style={{ marginBottom: 8 }}>
+          <Heart size={15} color="var(--royal)" />
+          Interests &amp; Hobbies ({hobbies.length})
         </div>
-        <div className="row" style={{ gap: 6, marginBottom: 10 }}>
+        <div className="epc-meta-chips">
           {hobbies.length === 0 ? (
-            <span className="muted">No hobbies added yet.</span>
+            <span className="muted" style={{ fontSize: "0.82rem" }}>
+              No interests added yet.
+            </span>
           ) : (
             hobbies.map((hobby, idx) => (
-              <span key={idx} className="badge" style={{ gap: 5 }}>
+              <span key={idx} className="epc-inline-chip">
                 {hobby}
                 <button
                   type="button"
+                  className="epc-chip-remove"
                   aria-label={`Remove ${hobby}`}
                   onClick={() =>
                     onChange({
@@ -1196,14 +1336,6 @@ export const ExtractedProfileCards: React.FC<Props> = ({
                       hobbies: hobbies.filter((_, i) => i !== idx),
                     })
                   }
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    cursor: "pointer",
-                    padding: 0,
-                    display: "inline-flex",
-                    color: "var(--primary)",
-                  }}
                 >
                   <X size={12} />
                 </button>
@@ -1214,7 +1346,7 @@ export const ExtractedProfileCards: React.FC<Props> = ({
         <div className="row" style={{ gap: 6 }}>
           <input
             type="text"
-            placeholder="Add a hobby or interest..."
+            placeholder="Add an interest or hobby..."
             value={newHobby}
             onChange={(e) => setNewHobby(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && addHobby()}
