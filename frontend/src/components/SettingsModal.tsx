@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import {
   CheckCircle2,
+  Cpu,
   Eye,
   EyeOff,
   Loader2,
@@ -41,6 +42,169 @@ interface ProviderOptionMeta {
   defaultBaseUrl?: string;
 }
 
+const SETTINGS_MODAL_CSS = `
+  @keyframes sm-spin { to { transform: rotate(360deg); } }
+  @keyframes sm-pop { from { opacity: 0; transform: translateY(10px) scale(.98); } }
+  .sm-spin { animation: sm-spin 1s linear infinite; }
+
+  .sm-shell {
+    --sm-violet: #7c3aed;
+    --sm-pink: #ec2a8b;
+    --sm-grad: linear-gradient(115deg, #6d28d9, #c0267e 60%, #d9560b);
+    width: 94vw;
+    max-width: 600px !important;
+    max-height: 92vh;
+    display: flex;
+    flex-direction: column;
+    padding: 0 !important;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 22px;
+    background: var(--surface);
+    box-shadow: 0 30px 70px rgba(23, 16, 58, .35);
+    animation: sm-pop .2s ease-out;
+  }
+
+  /* Header */
+  .sm-hero {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 20px 22px;
+    background: var(--sm-grad);
+    color: #fff;
+  }
+  .sm-hero h3 { margin: 0 0 2px; color: #fff; font-size: 1.2rem; letter-spacing: -.01em; }
+  .sm-hero h3 + div { color: rgba(255,255,255,.88) !important; }
+  .sm-hero svg {
+    box-sizing: content-box;
+    padding: 10px;
+    border-radius: 14px;
+    stroke: #fff;
+    background: rgba(255,255,255,.18);
+  }
+  .sm-hero .btn.primary {
+    background: #fff;
+    border-color: #fff;
+    color: #3b1478;
+    border-radius: 999px;
+    padding: 7px 18px;
+    font-weight: 700;
+  }
+
+  /* Body */
+  .sm-body {
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    overflow-y: auto;
+  }
+  .sm-body > * { flex-shrink: 0; }
+
+  .sm-privacy-note {
+    padding: 11px 14px;
+    border-radius: 12px;
+    background: rgba(124, 58, 237, .08);
+    color: var(--text);
+    font-size: .79rem;
+    line-height: 1.5;
+  }
+
+  /* Provider picker: equal-width segmented control */
+  .sm-tabs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+    gap: 4px;
+    padding: 5px;
+    border-radius: 14px;
+    background: var(--surface-alt);
+  }
+  .sm-tab {
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 7px;
+    padding: 9px 6px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: var(--text);
+    font-size: .8rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color .15s ease;
+  }
+  .sm-tab:hover { background: var(--surface); }
+  .sm-tab.active {
+    background: var(--sm-grad);
+    color: #fff;
+    box-shadow: 0 5px 14px rgba(192, 38, 126, .35);
+  }
+
+  .sm-presets { display: flex; flex-wrap: wrap; gap: 6px; }
+  .sm-preset-chip {
+    padding: 5px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--border-strong);
+    background: transparent;
+    color: var(--text);
+    font-size: .75rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .sm-preset-chip:hover { border-color: var(--sm-pink); background: rgba(236, 42, 139, .08); }
+
+  /* Inputs */
+  .sm-shell input, .sm-shell select {
+    min-height: 40px;
+    border-radius: 10px;
+  }
+  .sm-shell input:focus, .sm-shell select:focus {
+    outline: none;
+    border-color: var(--sm-violet);
+    box-shadow: 0 0 0 3px rgba(124, 58, 237, .22);
+  }
+  .sm-shell button:focus-visible, .sm-shell a:focus-visible {
+    outline: 2px solid var(--sm-violet);
+    outline-offset: 2px;
+  }
+  .sm-shell .field a { color: var(--sm-violet) !important; }
+
+  .sm-telemetry {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 0;
+    border-block: 1px dashed var(--border-strong);
+    font-size: .77rem;
+  }
+
+  /* Test button row */
+  .sm-body > .row-between { gap: 12px; }
+  .sm-body > .row-between .btn.primary {
+    flex: 1;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--sm-grad);
+    color: #fff;
+    font-weight: 700;
+  }
+  .sm-body > .row-between .btn.primary:hover:not(:disabled) { filter: brightness(1.1); }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sm-spin, .sm-shell { animation: none !important; }
+  }
+`;
+
 const PROVIDER_META: ProviderOptionMeta[] = [
   {
     id: "gemini",
@@ -49,7 +213,7 @@ const PROVIDER_META: ProviderOptionMeta[] = [
     keyLabel: "Gemini API Key",
     keyPlaceholder: "AIza...",
     keyHelpUrl: "https://aistudio.google.com/apikey",
-    keyHelpText: "Free tier available at Google AI Studio",
+    keyHelpText: "Free tier at AI Studio",
     defaultModel: "gemini-3.5-flash-lite",
     presets: [
       "gemini-3.5-flash-lite",
@@ -67,7 +231,7 @@ const PROVIDER_META: ProviderOptionMeta[] = [
     keyLabel: "OpenAI API Key",
     keyPlaceholder: "sk-...",
     keyHelpUrl: "https://platform.openai.com/api-keys",
-    keyHelpText: "Get a key at OpenAI Platform",
+    keyHelpText: "OpenAI Platform",
     defaultModel: "gpt-4.1-mini",
     presets: ["gpt-4.1-mini", "gpt-4.1", "gpt-4o-mini", "gpt-4o", "o4-mini"],
     requiresApiKey: true,
@@ -80,7 +244,7 @@ const PROVIDER_META: ProviderOptionMeta[] = [
     keyLabel: "Anthropic API Key",
     keyPlaceholder: "sk-ant-...",
     keyHelpUrl: "https://console.anthropic.com/settings/keys",
-    keyHelpText: "Get a key at Anthropic Console",
+    keyHelpText: "Anthropic Console",
     defaultModel: "claude-sonnet-4-20250514",
     presets: [
       "claude-sonnet-4-20250514",
@@ -92,7 +256,7 @@ const PROVIDER_META: ProviderOptionMeta[] = [
   },
   {
     id: "ollama",
-    shortLabel: "Ollama (Local)",
+    shortLabel: "Ollama",
     label: "Ollama (100% Local)",
     keyLabel: "",
     keyPlaceholder: "",
@@ -106,7 +270,7 @@ const PROVIDER_META: ProviderOptionMeta[] = [
     id: "openai_compatible",
     shortLabel: "OpenAI-Compat",
     label: "OpenAI-Compatible (OpenRouter / Groq / DeepSeek / LM Studio)",
-    keyLabel: "API Key (leave blank for local LM Studio / vLLM)",
+    keyLabel: "API Key (optional for local LM Studio / vLLM)",
     keyPlaceholder: "sk-or-... / gsk_... / sk-...",
     defaultModel: "deepseek-chat",
     presets: [
@@ -144,7 +308,7 @@ const COMPAT_QUICK_FILLS = [
     model: "mistral-large-latest",
   },
   {
-    name: "LM Studio (Local)",
+    name: "LM Studio",
     baseUrl: "http://127.0.0.1:1234/v1",
     model: "local-model",
   },
@@ -207,7 +371,8 @@ export const SettingsModal: React.FC<Props> = ({
         setLiveModelsByProvider((prev) => ({ ...prev, [pid]: res.models }));
         if (res.models.length > 0) {
           setModelsStatus(
-            `Loaded ${res.models.length} live model(s) from ${meta.shortLabel}${res.from_cache ? " (cached)" : ""}.`
+            `Loaded ${res.models.length} live model(s) from ${meta.shortLabel
+            }${res.from_cache ? " (cached)" : ""}.`
           );
           if (pid === "ollama" && !res.models.includes(currentModel)) {
             onChange({
@@ -218,16 +383,16 @@ export const SettingsModal: React.FC<Props> = ({
         } else {
           setModelsStatus(
             pid === "ollama"
-              ? "Connected to Ollama, but no models are installed yet. Run `ollama pull llama3.1:8b`."
-              : `Connected to ${meta.shortLabel}, but no chat models were returned.`
+              ? "Connected to Ollama, no models pulled yet. Run `ollama pull llama3.1:8b`."
+              : `Connected to ${meta.shortLabel}, no chat models returned.`
           );
         }
       } else {
         setModelsStatus(
           res.error ||
-            (pid === "ollama"
-              ? "Ollama is not reachable. Start it with `ollama serve`."
-              : `Could not fetch live models from ${meta.shortLabel}.`)
+          (pid === "ollama"
+            ? "Ollama unreachable. Start it with `ollama serve`."
+            : `Could not fetch live models from ${meta.shortLabel}.`)
         );
       }
     } catch (err) {
@@ -255,7 +420,7 @@ export const SettingsModal: React.FC<Props> = ({
     const hasSessionKey = Boolean((session.apiKeys[pid] || "").trim());
     const envReady = Boolean(
       health?.providers?.[pid]?.configured ||
-        (pid === "gemini" && health?.gemini_configured)
+      (pid === "gemini" && health?.gemini_configured)
     );
     if (pid === "openai_compatible") {
       const bUrl = (
@@ -271,10 +436,7 @@ export const SettingsModal: React.FC<Props> = ({
 
   const liveModels = liveModelsByProvider[activeProvider] || [];
   const presetOptions = Array.from(
-    new Set([
-      ...liveModels,
-      ...(envProvider?.preset_models || meta.presets),
-    ])
+    new Set([...liveModels, ...(envProvider?.preset_models || meta.presets)])
   );
 
   const handleSelectProvider = (pid: LLMProviderId) => {
@@ -294,13 +456,13 @@ export const SettingsModal: React.FC<Props> = ({
       baseUrls:
         pid === "ollama" || pid === "openai_compatible"
           ? {
-              ...session.baseUrls,
-              [pid]:
-                session.baseUrls[pid] ||
-                pEnv?.default_base_url ||
-                pMeta.defaultBaseUrl ||
-                "",
-            }
+            ...session.baseUrls,
+            [pid]:
+              session.baseUrls[pid] ||
+              pEnv?.default_base_url ||
+              pMeta.defaultBaseUrl ||
+              "",
+          }
           : session.baseUrls,
     });
   };
@@ -330,86 +492,90 @@ export const SettingsModal: React.FC<Props> = ({
       onClick={onClose}
     >
       <div
-        className="modal-card"
-        style={{ maxWidth: 580, width: "94vw" }}
+        className="modal-card sm-shell"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="row-between" style={{ marginBottom: 12 }}>
-          <div className="row" style={{ gap: 8 }}>
-            <Sparkles size={18} color="#4f46e5" />
-            <h3 id="settings-modal-title" style={{ margin: 0 }}>
-              AI Provider &amp; API Key Settings
-            </h3>
+        <style>{SETTINGS_MODAL_CSS}</style>
+
+        <div className="sm-hero">
+          <div className="row" style={{ gap: 10 }}>
+            <Sparkles size={19} color="#93c5fd" />
+            <div>
+              <h3 id="settings-modal-title">AI Engine &amp; Keys</h3>
+              <div
+                style={{ fontSize: "0.75rem", color: "var(--sidebar-muted)" }}
+              >
+                {meta.label} ·{" "}
+                <span
+                  style={{
+                    fontFamily:
+                      '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
+                    color: "#dbeafe",
+                  }}
+                >
+                  {currentModel}
+                </span>
+              </div>
+            </div>
           </div>
-          <button type="button" className="btn" onClick={onClose}>
+          <button type="button" className="btn primary" onClick={onClose}>
             Done
           </button>
         </div>
 
-        {setupPrompt && (
-          <div className="alert info" role="status" style={{ marginBottom: 12 }}>
-            {setupPrompt}
+        <div className="sm-body">
+          {setupPrompt && (
+            <div className="alert info" role="status" style={{ margin: 0 }}>
+              {setupPrompt}
+            </div>
+          )}
+
+          <div className="sm-privacy-note">
+            <strong>Session-only keys:</strong> Backend <code>.env</code> keys
+            win automatically if set. Keys pasted here stay in{" "}
+            <code>sessionStorage</code>—cleared on tab close, never written to
+            disk.
           </div>
-        )}
 
-        <p className="muted" style={{ marginTop: 0, fontSize: "0.84rem" }}>
-          Choose any AI provider below. Backend <code>.env</code> keys are used
-          automatically when configured. Keys pasted here stay in your browser{" "}
-          <code>sessionStorage</code> (survive page refresh, cleared when you
-          close this tab, never written to disk).
-        </p>
+          {/* Provider Tabs */}
+          <div className="sm-tabs" role="tablist" aria-label="LLM Provider">
+            {PROVIDER_META.map((p) => {
+              const active = p.id === activeProvider;
+              const ready = isProviderReadyInUI(p.id);
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`sm-tab ${active ? "active" : ""}`}
+                  onClick={() => handleSelectProvider(p.id)}
+                >
+                  <span
+                    className={`status-dot ${ready ? "ok" : "warn"}`}
+                    style={{ width: 7, height: 7 }}
+                  />
+                  {p.shortLabel}
+                </button>
+              );
+            })}
+          </div>
 
-        {/* Provider Selector Pills */}
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: 6,
-            marginBottom: 14,
-          }}
-          role="tablist"
-          aria-label="LLM Provider"
-        >
-          {PROVIDER_META.map((p) => {
-            const active = p.id === activeProvider;
-            const ready = isProviderReadyInUI(p.id);
-            return (
-              <button
-                key={p.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                className={`btn ${active ? "primary" : ""}`}
-                style={{ padding: "6px 11px", fontSize: "0.8rem" }}
-                onClick={() => handleSelectProvider(p.id)}
-              >
-                <span
-                  className={`status-dot ${ready ? "ok" : "warn"}`}
-                  style={{ width: 7, height: 7 }}
-                />
-                {p.shortLabel}
-              </button>
-            );
-          })}
-        </div>
-
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {/* Quick-fill chips for OpenAI-Compatible */}
           {activeProvider === "openai_compatible" && (
             <div>
               <div
                 className="muted"
-                style={{ fontSize: "0.76rem", marginBottom: 6 }}
+                style={{ fontSize: "0.75rem", marginBottom: 6 }}
               >
-                Quick-fill preset endpoint:
+                Quick endpoint fill:
               </div>
-              <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+              <div className="sm-presets">
                 {COMPAT_QUICK_FILLS.map((preset) => (
                   <button
                     key={preset.name}
                     type="button"
-                    className="btn"
-                    style={{ padding: "4px 9px", fontSize: "0.75rem" }}
+                    className="sm-preset-chip"
                     onClick={() => {
                       setTestResult(null);
                       setTestError(null);
@@ -433,17 +599,15 @@ export const SettingsModal: React.FC<Props> = ({
             </div>
           )}
 
-          {/* Base URL input for Ollama & OpenAI-Compatible */}
+          {/* Base URL */}
           {(activeProvider === "ollama" ||
             activeProvider === "openai_compatible") && (
-            <label className="field">
-              {activeProvider === "ollama"
-                ? "Ollama Base URL"
-                : "API Base URL (must be https:// or local http://127.0.0.1)"}
-              <div className="row" style={{ gap: 6 }}>
+              <label className="field">
+                {activeProvider === "ollama"
+                  ? "Ollama Base URL"
+                  : "API Base URL (https:// or local http://127.0.0.1)"}
                 <input
                   type="text"
-                  style={{ flex: 1 }}
                   placeholder={meta.defaultBaseUrl}
                   value={currentBaseUrl}
                   onChange={(e) => {
@@ -458,11 +622,10 @@ export const SettingsModal: React.FC<Props> = ({
                     });
                   }}
                 />
-              </div>
-            </label>
-          )}
+              </label>
+            )}
 
-          {/* API Key Input (hidden for Ollama) */}
+          {/* API Key */}
           {activeProvider !== "ollama" && (
             <label className="field">
               <div className="row-between">
@@ -472,7 +635,7 @@ export const SettingsModal: React.FC<Props> = ({
                     href={meta.keyHelpUrl}
                     target="_blank"
                     rel="noreferrer"
-                    style={{ fontSize: "0.75rem" }}
+                    style={{ fontSize: "0.75rem", color: "var(--royal)" }}
                   >
                     {meta.keyHelpText} ↗
                   </a>
@@ -514,13 +677,13 @@ export const SettingsModal: React.FC<Props> = ({
           )}
 
           {/* Model Picker + Live Refresh + Custom Model Entry */}
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="grid-2" style={{ gap: 10 }}>
             <label className="field">
               <div className="row-between">
                 <span>
                   {liveModels.length > 0
                     ? `Live Models (${liveModels.length})`
-                    : "Preset / Live Models"}
+                    : "Preset / Live"}
                 </span>
                 <button
                   type="button"
@@ -528,18 +691,20 @@ export const SettingsModal: React.FC<Props> = ({
                   style={{ padding: "2px 7px", fontSize: "0.72rem" }}
                   disabled={modelsLoading}
                   onClick={() => void refreshLiveModels(session, true)}
-                  title={`Fetch latest available models directly from ${meta.shortLabel}`}
+                  title={`Fetch latest models from ${meta.shortLabel}`}
                 >
                   <RefreshCw
                     size={11}
-                    className={modelsLoading ? "spin" : ""}
+                    className={modelsLoading ? "sm-spin" : ""}
                   />
-                  {modelsLoading ? "Fetching..." : "Refresh Live"}
+                  {modelsLoading ? "Fetching..." : "Refresh"}
                 </button>
               </div>
               <select
                 value={
-                  presetOptions.includes(currentModel) ? currentModel : "__custom__"
+                  presetOptions.includes(currentModel)
+                    ? currentModel
+                    : "__custom__"
                 }
                 onChange={(e) => {
                   if (e.target.value === "__custom__") return;
@@ -566,7 +731,7 @@ export const SettingsModal: React.FC<Props> = ({
             </label>
 
             <label className="field">
-              Model ID (editable)
+              Model ID
               <input
                 type="text"
                 value={currentModel}
@@ -587,38 +752,41 @@ export const SettingsModal: React.FC<Props> = ({
           </div>
 
           {modelsStatus && (
-            <div className="muted" style={{ fontSize: "0.78rem", marginTop: -6 }}>
+            <div className="muted" style={{ fontSize: "0.77rem", marginTop: -4 }}>
               {modelsStatus}
             </div>
           )}
 
-          {/* Capabilities & Privacy Badges */}
-          <div
-            className="row"
-            style={{ gap: 8, flexWrap: "wrap", fontSize: "0.78rem" }}
-          >
+          {/* Telemetry Bar */}
+          <div className="sm-telemetry">
+            <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+              <span
+                className={`badge ${meta.supportsPdf ? "matched" : "partial"}`}
+              >
+                {meta.supportsPdf ? "Scanned PDF OCR" : "Digital PDF / .tex"}
+              </span>
+              <span
+                className="mono-tag"
+                style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+              >
+                <ShieldCheck size={12} />
+                {activeProvider === "ollama" ? "Local Offline" : meta.shortLabel}
+              </span>
+            </div>
             <span
-              className={`badge ${meta.supportsPdf ? "matched" : "partial"}`}
+              className="row"
+              style={{ gap: 5, color: "var(--muted)", fontSize: "0.75rem" }}
             >
-              {meta.supportsPdf
-                ? "Scanned PDF OCR: Supported"
-                : "Digital PDF & .tex only (no scanned PDF OCR)"}
-            </span>
-            <span
-              className={`badge ${
-                activeProvider === "ollama" ? "matched" : "info"
-              }`}
-              style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
-            >
-              <ShieldCheck size={12} />
-              {activeProvider === "ollama"
-                ? "100% Local & Offline Inference"
-                : `Cloud API (${meta.shortLabel})`}
+              <Cpu size={13} />
+              LaTeX:{" "}
+              <strong style={{ color: "var(--text)" }}>
+                {health?.latex_compiler || "None"}
+              </strong>
             </span>
           </div>
 
-          {/* Test Connection Row */}
-          <div className="row-between" style={{ marginTop: 2 }}>
+          {/* Test Connection */}
+          <div className="row-between">
             <button
               type="button"
               className="btn primary"
@@ -627,17 +795,15 @@ export const SettingsModal: React.FC<Props> = ({
             >
               {testing ? (
                 <>
-                  <Loader2 size={14} className="spin" />
-                  Testing Connection...
+                  <Loader2 size={14} className="sm-spin" />
+                  Pinging Engine...
                 </>
               ) : (
                 "Test Connection"
               )}
             </button>
-
-            <span className="muted" style={{ fontSize: "0.76rem" }}>
-              LaTeX:{" "}
-              <strong>{health?.latex_compiler || "Not detected"}</strong>
+            <span className="muted" style={{ fontSize: "0.75rem" }}>
+              Press <kbd>Esc</kbd> to close
             </span>
           </div>
 
@@ -646,7 +812,7 @@ export const SettingsModal: React.FC<Props> = ({
               className={`alert ${testResult.ok ? "info" : "error"}`}
               role="status"
               style={{
-                marginBottom: 0,
+                margin: 0,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,
@@ -666,7 +832,7 @@ export const SettingsModal: React.FC<Props> = ({
               className="alert error"
               role="alert"
               style={{
-                marginBottom: 0,
+                margin: 0,
                 display: "flex",
                 alignItems: "center",
                 gap: 8,

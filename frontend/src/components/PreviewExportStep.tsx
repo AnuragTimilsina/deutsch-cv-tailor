@@ -7,10 +7,12 @@ import {
   CornerDownRight,
   Download,
   Eye,
+  FileArchive,
   Loader2,
   Pencil,
   RefreshCw,
   RotateCcw,
+  Sparkles,
   X,
 } from "lucide-react";
 import {
@@ -60,6 +62,132 @@ const DEFAULT_RENDER_SIG = JSON.stringify({
   hasPhoto: false,
   photoVersion: 0,
 });
+
+const PREVIEW_EXPORT_CSS = `
+  @keyframes pe-spin {
+    to { transform: rotate(360deg); }
+  }
+
+  .pe-spin {
+    animation: pe-spin 1s linear infinite;
+  }
+
+  .pe-shell {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+    margin-bottom: 16px;
+  }
+
+  .pe-hero {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 18px 22px;
+    background:
+      radial-gradient(circle at 92% 15%, rgba(37, 99, 235, 0.25), transparent 46%),
+      var(--sidebar-bg);
+    color: var(--sidebar-text);
+    border-bottom: 1px solid var(--sidebar-border);
+  }
+
+  .pe-hero h2 {
+    margin: 0 0 5px;
+    color: #ffffff;
+    font-size: 1.24rem;
+  }
+
+  .pe-hero code {
+    background: rgba(255, 255, 255, 0.1);
+    color: #dbeafe;
+    padding: 1px 6px;
+    border-radius: 5px;
+  }
+
+  .pe-body {
+    padding: 18px 20px;
+  }
+
+  .pe-changelog {
+    padding: 13px 16px;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-tint);
+    border: 1px solid #bfdbfe;
+    border-left: 3px solid var(--royal);
+    margin-bottom: 16px;
+  }
+
+  .pe-viewbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 8px 10px;
+    border-radius: var(--radius-sm);
+    background-color: var(--surface-alt);
+    border: 1px solid var(--border);
+    margin-bottom: 14px;
+  }
+
+  .pe-pane {
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    background-color: var(--surface);
+  }
+
+  .pe-pane-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 9px 13px;
+    background-color: var(--sidebar-bg);
+    color: var(--sidebar-text);
+    border-bottom: 1px solid var(--sidebar-border);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  .pe-error-pane {
+    height: clamp(360px, 60vh, 580px);
+    display: flex;
+    flex-direction: column;
+    background-color: #160d10;
+    color: #fecdd3;
+  }
+
+  .pe-error-banner {
+    padding: 14px 16px;
+    border-bottom: 1px solid rgba(244, 63, 94, 0.35);
+    background-color: rgba(220, 38, 38, 0.16);
+  }
+
+  .pe-error-log {
+    flex: 1;
+    margin: 0;
+    padding: 14px 16px;
+    overflow: auto;
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.76rem;
+    line-height: 1.55;
+    color: #fca5a5;
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pe-spin {
+      animation: none !important;
+    }
+  }
+`;
 
 export const PreviewExportStep: React.FC<Props> = ({
   result,
@@ -242,7 +370,6 @@ export const PreviewExportStep: React.FC<Props> = ({
         if (err instanceof DOMException && err.name === "AbortError") {
           return;
         }
-        // Stop displaying stale PDF and show full LaTeX error log inside the PDF preview pane
         replacePdfUrl(null);
         setLastCompileMeta(null);
         if (err instanceof LatexCompileError) {
@@ -264,7 +391,7 @@ export const PreviewExportStep: React.FC<Props> = ({
         }
       }
     },
-    [layoutOptions, result.application_id]
+    [layoutOptions, replacePdfUrl, result.application_id]
   );
 
   const handleCancelCompile = () => {
@@ -283,7 +410,6 @@ export const PreviewExportStep: React.FC<Props> = ({
     if (!isModified) return;
 
     if (hasPhoto && currentTex.includes("profile_photo.jpg")) {
-      // Existing manual .tex already embeds profile_photo.jpg -> keep edits and recompile with new image!
       void compileManual(currentTex, activeLang, layoutOptions);
       return;
     }
@@ -312,7 +438,6 @@ export const PreviewExportStep: React.FC<Props> = ({
   ]);
 
   // Re-render LaTeX + recompile PDF whenever template, accent color, or photo state changes
-  // Works seamlessly in BOTH Full PDF Preview and Split-Screen LaTeX Edit Mode!
   useEffect(() => {
     if (!currentCV || isModified) return;
     if (renderedSigByLangRef.current[activeLang] === desiredSig) return;
@@ -341,7 +466,10 @@ export const PreviewExportStep: React.FC<Props> = ({
         setEditorResetNonce((n) => n + 1);
         await compileManual(rendered.latex_source, activeLang, layoutOptions);
       } catch (err) {
-        if (cancelled || (err instanceof DOMException && err.name === "AbortError")) {
+        if (
+          cancelled ||
+          (err instanceof DOMException && err.name === "AbortError")
+        ) {
           return;
         }
         setExportError(
@@ -374,7 +502,7 @@ export const PreviewExportStep: React.FC<Props> = ({
     result.application_id,
   ]);
 
-  // Automatically load the compiled PDF when landing on Full PDF Preview (never runs while typing in Edit Mode)
+  // Automatically load the compiled PDF when landing on Full PDF Preview
   useEffect(() => {
     if (
       viewMode === "pdf" &&
@@ -486,8 +614,11 @@ export const PreviewExportStep: React.FC<Props> = ({
       compilePhase === "rendering"
         ? 24
         : compilePhase === "finishing"
-        ? 95
-        : Math.min(88, Math.round(32 + (1 - Math.exp(-compileElapsedMs / 2500)) * 56));
+          ? 95
+          : Math.min(
+            88,
+            Math.round(32 + (1 - Math.exp(-compileElapsedMs / 2500)) * 56)
+          );
     const activeTemplateName =
       templates.find((t) => t.id === layoutOptions.template_id)?.short_name ||
       layoutOptions.template_id;
@@ -502,7 +633,7 @@ export const PreviewExportStep: React.FC<Props> = ({
         <div className="compile-progress-card">
           <div className="row-between" style={{ marginBottom: 4 }}>
             <div className="row" style={{ gap: 8 }}>
-              <Loader2 size={17} className="spin" color="var(--primary)" />
+              <Loader2 size={17} className="pe-spin" color="var(--royal)" />
               <strong style={{ fontSize: "0.94rem" }}>
                 {compilePhase === "rendering"
                   ? `Applying ${activeTemplateName}...`
@@ -550,14 +681,13 @@ export const PreviewExportStep: React.FC<Props> = ({
               return (
                 <div
                   key={st.id}
-                  className={`pipeline-step ${
-                    done ? "done" : active ? "active" : ""
-                  }`}
+                  className={`pipeline-step ${done ? "done" : active ? "active" : ""
+                    }`}
                 >
                   {done ? (
                     <CheckCircle2 size={13} />
                   ) : active ? (
-                    <Loader2 size={13} className="spin" />
+                    <Loader2 size={13} className="pe-spin" />
                   ) : (
                     <span className="mono-tag" style={{ padding: "0 5px" }}>
                       {st.id}
@@ -577,27 +707,13 @@ export const PreviewExportStep: React.FC<Props> = ({
 
   const compileBadgeText = lastCompileMeta
     ? lastCompileMeta.cached
-      ? "Up to date · Cached"
-      : `Up to date · ${(lastCompileMeta.durationMs / 1000).toFixed(1)}s`
-    : "Up to date";
+      ? `Synced · ${lastCompileMeta.engine} cache`
+      : `Synced · ${(lastCompileMeta.durationMs / 1000).toFixed(1)}s`
+    : "Synced";
 
   const renderCompileErrorPane = (err: LatexCompileErrorInfo) => (
-    <div
-      style={{
-        height: "clamp(360px, 60vh, 580px)",
-        display: "flex",
-        flexDirection: "column",
-        background: "#160d10",
-        color: "#fecdd3",
-      }}
-    >
-      <div
-        style={{
-          padding: "14px 16px",
-          borderBottom: "1px solid rgba(244, 63, 94, 0.3)",
-          background: "rgba(220, 38, 38, 0.14)",
-        }}
-      >
+    <div className="pe-error-pane">
+      <div className="pe-error-banner">
         <div className="row-between" style={{ marginBottom: 6 }}>
           <div className="row" style={{ color: "#fda4af", fontWeight: 700 }}>
             <AlertTriangle size={16} />
@@ -605,6 +721,7 @@ export const PreviewExportStep: React.FC<Props> = ({
           </div>
           {err.errorLine && isEditingLatex && (
             <button
+              type="button"
               className="btn"
               style={{
                 padding: "4px 10px",
@@ -631,382 +748,410 @@ export const PreviewExportStep: React.FC<Props> = ({
         </div>
       </div>
 
-      <pre
-        style={{
-          flex: 1,
-          margin: 0,
-          padding: 14,
-          overflow: "auto",
-          fontFamily:
-            '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace',
-          fontSize: "0.76rem",
-          lineHeight: 1.55,
-          color: "#fca5a5",
-          whiteSpace: "pre-wrap",
-          wordBreak: "break-word",
-        }}
-      >
-        {err.fullLog || err.message}
-      </pre>
+      <pre className="pe-error-log">{err.fullLog || err.message}</pre>
     </div>
   );
 
   return (
     <div>
-      <div className="card" ref={previewCardRef}>
-        <div className="row-between" style={{ marginBottom: 14 }}>
+      <style>{PREVIEW_EXPORT_CSS}</style>
+
+      <section className="pe-shell" ref={previewCardRef}>
+        <div className="pe-hero">
           <div>
-            <h2 style={{ marginBottom: 4 }}>
-              4. Tailored CV Preview, LaTeX Editor &amp; ATS
-            </h2>
-            <span className="muted">
-              Application ID: <code>{result.application_id}</code>
-              {result.saved_memory_count > 0 &&
-                ` · Saved ${result.saved_memory_count} answer(s) to Q&A Memory`}
-              {isModified && (
-                <>
-                  {" "}
-                  · <span className="badge partial">Manual LaTeX Edits</span>
-                </>
+            <h2>4. Studio Preview, LaTeX Workbench &amp; ATS</h2>
+            <div
+              className="row"
+              style={{ gap: 8, flexWrap: "wrap", fontSize: "0.8rem" }}
+            >
+              <span style={{ color: "var(--sidebar-muted)" }}>
+                Run ID: <code>{result.application_id}</code>
+              </span>
+              {result.saved_memory_count > 0 && (
+                <span className="mono-tag">
+                  +{result.saved_memory_count} Q&amp;A memory
+                </span>
               )}
-            </span>
+              {isModified && (
+                <span className="badge partial">Manual .tex edits</span>
+              )}
+            </div>
           </div>
 
-          <div className="row">
+          <div className="row" style={{ flexWrap: "wrap" }}>
             <button
+              type="button"
               className="btn primary"
               disabled={downloading || exporting || renderingLayout}
               onClick={() => handleDownload("pdf")}
             >
               <Download size={15} />
-              {downloading ? "Exporting..." : `Download ${activeLang.toUpperCase()} PDF`}
+              {downloading
+                ? "Exporting..."
+                : `Download ${activeLang.toUpperCase()} PDF`}
             </button>
             <button
+              type="button"
               className="btn"
+              style={{
+                background: "var(--sidebar-surface)",
+                color: "#fff",
+                borderColor: "var(--sidebar-border)",
+              }}
               disabled={downloading || exporting || renderingLayout}
               onClick={() => handleDownload("tex")}
             >
-              Download .tex
+              .tex
             </button>
             {(availableLangs.length > 1 ||
               (layoutOptions.include_photo && hasPhoto)) && (
-              <button
-                className="btn"
-                disabled={downloading || exporting || renderingLayout}
-                title="Includes .tex, compiled .pdf, and profile_photo.jpg for 1-click Overleaf upload"
-                onClick={() => handleDownload("zip")}
-              >
-                <Download size={14} />
-                {layoutOptions.include_photo && hasPhoto
-                  ? "Overleaf Bundle (.zip)"
-                  : "Download DE + EN (.zip)"}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {/* Language Tabs */}
-        <div className="tab-bar">
-          {availableLangs.map((lang) => (
-            <button
-              key={lang}
-              className={`step-pill ${activeLang === lang ? "active" : ""}`}
-              aria-pressed={activeLang === lang}
-              onClick={() => {
-                compileAbortRef.current?.abort();
-                setExporting(false);
-                setCompilePhase(null);
-                setCompileStartedAt(null);
-                setLastCompileMeta(null);
-                setActiveLang(lang);
-                setPdfDirty(true);
-                setCompileError(null);
-                replacePdfUrl(null);
-              }}
-            >
-              {lang === "de" ? "Deutsch (Lebenslauf)" : "English (CV)"}
-              {result.ats_reports[lang] &&
-                ` · ATS ${result.ats_reports[lang].overall_score}%`}
-            </button>
-          ))}
-        </div>
-
-        {/* Changelog & Side CV Attribution */}
-        {currentCV && (
-          <div
-            style={{
-              padding: 13,
-              borderRadius: 10,
-              background: "var(--surface-tint)",
-              border: "1px solid #c7d2fe",
-              marginBottom: 14,
-            }}
-          >
-            <div className="row-between" style={{ marginBottom: 6 }}>
-              <strong style={{ fontSize: "0.88rem", color: "var(--primary)" }}>
-                What Changed (Grounded Tailoring Log)
-              </strong>
-              {currentCV.side_cv_sources_used.length > 0 && (
-                <span className="badge matched">
-                  Side CVs used: {currentCV.side_cv_sources_used.join(", ")}
-                </span>
-              )}
-            </div>
-            <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.86rem" }}>
-              {currentCV.changelog.map((item, idx) => (
-                <li key={idx}>{item}</li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* Overleaf Template Selector, Accent Swatches & Photo Studio */}
-        {templates.length > 0 && (
-          <LayoutToolbar
-            templates={templates}
-            layoutOptions={layoutOptions}
-            hasPhoto={hasPhoto}
-            photoVersion={photoVersion}
-            busy={busy || exporting || renderingLayout}
-            onChangeLayout={handleLayoutChange}
-            onOpenPhotoUpload={onOpenPhotoUpload}
-            onDeletePhoto={onDeletePhoto}
-          />
-        )}
-
-        {/* Clean 2-tab View Bar: Full PDF Preview (default) | LaTeX Source (.tex) */}
-        <div className="row-between" style={{ marginBottom: 12 }}>
-          <div className="row">
-            <button
-              className={`btn ${viewMode === "pdf" ? "primary" : ""}`}
-              disabled={exporting || renderingLayout}
-              onClick={handleOpenPdfOnly}
-            >
-              <Eye size={15} />
-              {renderingLayout
-                ? "Applying Template..."
-                : exporting && viewMode === "pdf"
-                ? "Compiling PDF..."
-                : "Full PDF Preview"}
-            </button>
-            <button
-              className={`btn ${viewMode === "latex" ? "primary" : ""}`}
-              onClick={() => setViewMode("latex")}
-            >
-              <Code2 size={15} />
-              LaTeX Source (.tex)
-            </button>
-          </div>
-          {viewMode === "pdf" && !isCompilingView && !compileError && pdfUrl && (
-            <span className="badge matched">{compileBadgeText}</span>
-          )}
-        </div>
-
-        {exportError && <div className="alert error">{exportError}</div>}
-
-        {/* LaTeX Source View: Full Syntax-Highlighted Source by default; Edit opens Side-by-Side VS Code Editor + PDF/Error Console */}
-        {viewMode === "latex" ? (
-          isEditingLatex ? (
-            <div className="workbench-split" style={{ marginBottom: 0 }}>
-              <div className="workbench-pane">
-                <div className="workbench-pane-header">
-                  <span>Editing cv_{activeLang}.tex</span>
-                  <div className="row" style={{ gap: 6 }}>
-                    {isModified && (
-                      <button
-                        className="btn danger"
-                        style={{ padding: "4px 9px", fontSize: "0.78rem" }}
-                        onClick={handleResetTex}
-                      >
-                        <RotateCcw size={13} />
-                        Reset
-                      </button>
-                    )}
-                    <button
-                      className="btn primary"
-                      style={{ padding: "4px 10px", fontSize: "0.78rem" }}
-                      disabled={isCompilingView}
-                      onClick={() =>
-                        void compileManual(currentTex, activeLang, layoutOptions)
-                      }
-                    >
-                      {isCompilingView ? (
-                        <Loader2 size={13} className="spin" />
-                      ) : (
-                        <RefreshCw size={13} />
-                      )}
-                      Recompile
-                    </button>
-                    <button
-                      className="btn"
-                      style={{ padding: "4px 9px", fontSize: "0.78rem" }}
-                      onClick={() => setIsEditingLatex(false)}
-                    >
-                      <Check size={13} />
-                      Done
-                    </button>
-                  </div>
-                </div>
-                <LatexCodeEditor
-                  key={`${activeLang}-${editorResetNonce}`}
-                  ref={editorRef}
-                  value={currentTex}
-                  compilerError={compileError}
-                  onChange={(nextVal) => {
-                    if (nextVal === baseTex) {
-                      setEditedLatex((prev) => {
-                        if (prev[activeLang] === undefined) return prev;
-                        const copy = { ...prev };
-                        delete copy[activeLang];
-                        return copy;
-                      });
-                      setPdfDirty(false);
-                      return;
-                    }
-                    setEditedLatex((prev) => ({
-                      ...prev,
-                      [activeLang]: nextVal,
-                    }));
-                    setPdfDirty(true);
-                  }}
-                />
-              </div>
-
-              <div className="workbench-pane">
-                <div className="workbench-pane-header">
-                  <span>
-                    {compileError ? "LaTeX Compiler Error Log" : "PDF Preview"}
-                  </span>
-                  {isCompilingView ? (
-                    <span className="badge partial">
-                      <Loader2 size={12} className="spin" />
-                      {renderingLayout ? "Applying layout..." : "Compiling..."}
-                    </span>
-                  ) : compileError ? (
-                    <span className="badge missing">Compile Error</span>
-                  ) : pdfDirty ? (
-                    <span className="badge partial">
-                      Unsaved edits — click Recompile
-                    </span>
-                  ) : pdfUrl ? (
-                    <span className="badge matched">{compileBadgeText}</span>
-                  ) : (
-                    <span className="mono-tag">Not compiled yet</span>
-                  )}
-                </div>
-                {isCompilingView ? (
-                  renderCompileProgressPane()
-                ) : compileError ? (
-                  renderCompileErrorPane(compileError)
-                ) : pdfUrl ? (
-                  <iframe
-                    className="pdf-frame"
-                    src={pdfUrl}
-                    title={`Live PDF Preview ${activeLang}`}
-                  />
-                ) : (
-                  <div
-                    style={{
-                      minHeight: 360,
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      gap: 12,
-                      color: "var(--muted)",
-                      padding: 24,
-                      textAlign: "center",
-                    }}
-                  >
-                    <div>
-                      Edit your LaTeX on the left and click{" "}
-                      <strong>Recompile</strong> whenever you want to render the
-                      PDF preview.
-                    </div>
-                    <button
-                      className="btn primary"
-                      disabled={isCompilingView}
-                      onClick={() =>
-                        void compileManual(currentTex, activeLang, layoutOptions)
-                      }
-                    >
-                      {isCompilingView ? (
-                        <Loader2 size={15} className="spin" />
-                      ) : (
-                        <RefreshCw size={15} />
-                      )}
-                      Recompile PDF Now
-                    </button>
-                  </div>
-                )}
-              </div>
-            </div>
-          ) : (
-            <div className="workbench-pane">
-              <div className="workbench-pane-header">
-                <span>
-                  cv_{activeLang}.tex{" "}
-                  <span className="mono-tag" style={{ marginLeft: 6 }}>
-                    {currentTex.split("\n").length} lines
-                  </span>
-                </span>
                 <button
-                  className="btn primary"
-                  style={{ padding: "5px 11px", fontSize: "0.8rem" }}
-                  onClick={() => setIsEditingLatex(true)}
+                  type="button"
+                  className="btn"
+                  style={{
+                    background: "var(--sidebar-surface)",
+                    color: "#fff",
+                    borderColor: "var(--sidebar-border)",
+                  }}
+                  disabled={downloading || exporting || renderingLayout}
+                  title="Includes .tex, compiled .pdf, and profile_photo.jpg for 1-click Overleaf upload"
+                  onClick={() => handleDownload("zip")}
                 >
-                  <Pencil size={13} />
-                  Edit
+                  <FileArchive size={14} />
+                  {layoutOptions.include_photo && hasPhoto
+                    ? "Overleaf .zip"
+                    : "DE + EN .zip"}
                 </button>
-              </div>
-              <LatexCodeEditor
-                key={`ro-${activeLang}-${editorResetNonce}`}
-                value={currentTex}
-                readOnly
-                compilerError={compileError}
-              />
-            </div>
-          )
-        ) : isCompilingView ? (
-          <div className="workbench-pane">{renderCompileProgressPane()}</div>
-        ) : compileError ? (
-          <div className="workbench-pane">
-            <div className="workbench-pane-header">
-              <span>LaTeX Compiler Error Log</span>
+              )}
+          </div>
+        </div>
+
+        <div className="pe-body">
+          {/* Language Tabs */}
+          <div className="tab-bar">
+            {availableLangs.map((lang) => (
               <button
-                className="btn primary"
-                style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                key={lang}
+                type="button"
+                className={`step-pill ${activeLang === lang ? "active" : ""}`}
+                aria-pressed={activeLang === lang}
                 onClick={() => {
-                  setViewMode("latex");
-                  setIsEditingLatex(true);
+                  compileAbortRef.current?.abort();
+                  setExporting(false);
+                  setCompilePhase(null);
+                  setCompileStartedAt(null);
+                  setLastCompileMeta(null);
+                  setActiveLang(lang);
+                  setPdfDirty(true);
+                  setCompileError(null);
+                  replacePdfUrl(null);
                 }}
               >
-                <Pencil size={13} />
-                Fix in LaTeX Editor
+                {lang === "de" ? "Deutsch (Lebenslauf)" : "English (CV)"}
+                {result.ats_reports[lang] &&
+                  ` · ATS ${result.ats_reports[lang].overall_score}%`}
+              </button>
+            ))}
+          </div>
+
+          {/* Changelog & Side CV Attribution */}
+          {currentCV && (
+            <div className="pe-changelog">
+              <div className="row-between" style={{ marginBottom: 6 }}>
+                <span
+                  className="row"
+                  style={{
+                    gap: 6,
+                    fontSize: "0.86rem",
+                    fontWeight: 700,
+                    color: "var(--royal-deep)",
+                  }}
+                >
+                  <Sparkles size={14} />
+                  Grounded Tailoring Log
+                </span>
+                {currentCV.side_cv_sources_used.length > 0 && (
+                  <span className="badge matched">
+                    Side CVs: {currentCV.side_cv_sources_used.join(", ")}
+                  </span>
+                )}
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: "0.85rem" }}>
+                {currentCV.changelog.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {/* Overleaf Template Selector, Accent Swatches & Photo Studio */}
+          {templates.length > 0 && (
+            <LayoutToolbar
+              templates={templates}
+              layoutOptions={layoutOptions}
+              hasPhoto={hasPhoto}
+              photoVersion={photoVersion}
+              busy={busy || exporting || renderingLayout}
+              onChangeLayout={handleLayoutChange}
+              onOpenPhotoUpload={onOpenPhotoUpload}
+              onDeletePhoto={onDeletePhoto}
+            />
+          )}
+
+          {/* View Switcher Bar */}
+          <div className="pe-viewbar">
+            <div className="row">
+              <button
+                type="button"
+                className={`btn ${viewMode === "pdf" ? "primary" : ""}`}
+                disabled={exporting || renderingLayout}
+                onClick={handleOpenPdfOnly}
+              >
+                <Eye size={15} />
+                {renderingLayout
+                  ? "Applying Template..."
+                  : exporting && viewMode === "pdf"
+                    ? "Compiling PDF..."
+                    : "Full PDF Preview"}
+              </button>
+              <button
+                type="button"
+                className={`btn ${viewMode === "latex" ? "primary" : ""}`}
+                onClick={() => setViewMode("latex")}
+              >
+                <Code2 size={15} />
+                LaTeX Source (.tex)
               </button>
             </div>
-            {renderCompileErrorPane(compileError)}
+            {viewMode === "pdf" &&
+              !isCompilingView &&
+              !compileError &&
+              pdfUrl && <span className="badge matched">{compileBadgeText}</span>}
           </div>
-        ) : pdfUrl ? (
-          <iframe
-            className="pdf-frame"
-            src={pdfUrl}
-            title={`CV Preview ${activeLang}`}
-          />
-        ) : (
-          <div
-            style={{
-              height: 360,
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "center",
-              color: "var(--muted)",
-            }}
-          >
-            No PDF preview rendered yet.
-          </div>
-        )}
-      </div>
+
+          {exportError && <div className="alert error">{exportError}</div>}
+
+          {/* LaTeX Source / Split Workbench */}
+          {viewMode === "latex" ? (
+            isEditingLatex ? (
+              <div className="workbench-split" style={{ marginBottom: 0 }}>
+                <div className="pe-pane">
+                  <div className="pe-pane-head">
+                    <span>Editing cv_{activeLang}.tex</span>
+                    <div className="row" style={{ gap: 6 }}>
+                      {isModified && (
+                        <button
+                          type="button"
+                          className="btn danger"
+                          style={{ padding: "4px 9px", fontSize: "0.78rem" }}
+                          onClick={handleResetTex}
+                        >
+                          <RotateCcw size={13} />
+                          Reset
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn primary"
+                        style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                        disabled={isCompilingView}
+                        onClick={() =>
+                          void compileManual(
+                            currentTex,
+                            activeLang,
+                            layoutOptions
+                          )
+                        }
+                      >
+                        {isCompilingView ? (
+                          <Loader2 size={13} className="pe-spin" />
+                        ) : (
+                          <RefreshCw size={13} />
+                        )}
+                        Recompile
+                      </button>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: "4px 9px", fontSize: "0.78rem" }}
+                        onClick={() => setIsEditingLatex(false)}
+                      >
+                        <Check size={13} />
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                  <LatexCodeEditor
+                    key={`${activeLang}-${editorResetNonce}`}
+                    ref={editorRef}
+                    value={currentTex}
+                    compilerError={compileError}
+                    onChange={(nextVal) => {
+                      if (nextVal === baseTex) {
+                        setEditedLatex((prev) => {
+                          if (prev[activeLang] === undefined) return prev;
+                          const copy = { ...prev };
+                          delete copy[activeLang];
+                          return copy;
+                        });
+                        setPdfDirty(false);
+                        return;
+                      }
+                      setEditedLatex((prev) => ({
+                        ...prev,
+                        [activeLang]: nextVal,
+                      }));
+                      setPdfDirty(true);
+                    }}
+                  />
+                </div>
+
+                <div className="pe-pane">
+                  <div className="pe-pane-head">
+                    <span>
+                      {compileError
+                        ? "LaTeX Compiler Error Log"
+                        : "Live PDF Output"}
+                    </span>
+                    {isCompilingView ? (
+                      <span className="badge partial">
+                        <Loader2 size={12} className="pe-spin" />
+                        {renderingLayout
+                          ? "Applying layout..."
+                          : "Compiling..."}
+                      </span>
+                    ) : compileError ? (
+                      <span className="badge missing">Compile Error</span>
+                    ) : pdfDirty ? (
+                      <span className="badge partial">
+                        Unsaved edits — Recompile
+                      </span>
+                    ) : pdfUrl ? (
+                      <span className="badge matched">{compileBadgeText}</span>
+                    ) : (
+                      <span className="mono-tag">Idle</span>
+                    )}
+                  </div>
+                  {isCompilingView ? (
+                    renderCompileProgressPane()
+                  ) : compileError ? (
+                    renderCompileErrorPane(compileError)
+                  ) : pdfUrl ? (
+                    <iframe
+                      className="pdf-frame"
+                      src={pdfUrl}
+                      title={`Live PDF Preview ${activeLang}`}
+                    />
+                  ) : (
+                    <div
+                      style={{
+                        minHeight: 360,
+                        display: "flex",
+                        flexDirection: "column",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        gap: 12,
+                        color: "var(--muted)",
+                        padding: 24,
+                        textAlign: "center",
+                      }}
+                    >
+                      <div>
+                        Edit LaTeX on the left, then hit{" "}
+                        <strong>Recompile</strong> to refresh the PDF.
+                      </div>
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={isCompilingView}
+                        onClick={() =>
+                          void compileManual(
+                            currentTex,
+                            activeLang,
+                            layoutOptions
+                          )
+                        }
+                      >
+                        {isCompilingView ? (
+                          <Loader2 size={15} className="pe-spin" />
+                        ) : (
+                          <RefreshCw size={15} />
+                        )}
+                        Recompile PDF Now
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="pe-pane">
+                <div className="pe-pane-head">
+                  <span>
+                    cv_{activeLang}.tex{" "}
+                    <span className="mono-tag" style={{ marginLeft: 6 }}>
+                      {currentTex.split("\n").length} lines
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn primary"
+                    style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                    onClick={() => setIsEditingLatex(true)}
+                  >
+                    <Pencil size={13} />
+                    Edit
+                  </button>
+                </div>
+                <LatexCodeEditor
+                  key={`ro-${activeLang}-${editorResetNonce}`}
+                  value={currentTex}
+                  readOnly
+                  compilerError={compileError}
+                />
+              </div>
+            )
+          ) : isCompilingView ? (
+            <div className="pe-pane">{renderCompileProgressPane()}</div>
+          ) : compileError ? (
+            <div className="pe-pane">
+              <div className="pe-pane-head">
+                <span>LaTeX Compiler Error Log</span>
+                <button
+                  type="button"
+                  className="btn primary"
+                  style={{ padding: "4px 10px", fontSize: "0.78rem" }}
+                  onClick={() => {
+                    setViewMode("latex");
+                    setIsEditingLatex(true);
+                  }}
+                >
+                  <Pencil size={13} />
+                  Fix in LaTeX Editor
+                </button>
+              </div>
+              {renderCompileErrorPane(compileError)}
+            </div>
+          ) : pdfUrl ? (
+            <iframe
+              className="pdf-frame"
+              src={pdfUrl}
+              title={`CV Preview ${activeLang}`}
+            />
+          ) : (
+            <div
+              style={{
+                height: 360,
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                color: "var(--muted)",
+              }}
+            >
+              No PDF preview rendered yet.
+            </div>
+          )}
+        </div>
+      </section>
 
       {currentATS && (
         <ATSScorePanel
@@ -1017,7 +1162,7 @@ export const PreviewExportStep: React.FC<Props> = ({
       )}
 
       <div className="row-between">
-        <button className="btn" onClick={onBack}>
+        <button type="button" className="btn" onClick={onBack}>
           ← Back to Questionnaire
         </button>
       </div>
