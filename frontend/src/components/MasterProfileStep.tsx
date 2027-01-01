@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Camera,
   Check,
@@ -10,6 +10,7 @@ import {
   Loader2,
   Pencil,
   Save,
+  Search,
   Trash2,
   UploadCloud,
   X,
@@ -57,6 +58,99 @@ interface Props {
   onNext: () => void;
 }
 
+const MASTER_STEP_CSS = `
+  .mp-banner {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 18px 22px;
+    margin-bottom: 16px;
+    border-radius: var(--radius);
+    background-color: var(--sidebar-bg);
+    color: var(--sidebar-text);
+    border: 1px solid var(--sidebar-border);
+  }
+
+  .mp-banner h2 {
+    margin: 0 0 4px;
+    color: #ffffff;
+    font-size: 1.24rem;
+  }
+
+  .mp-banner .muted {
+    color: var(--sidebar-muted);
+  }
+
+  .mp-banner .btn {
+    background-color: var(--sidebar-surface);
+    border-color: var(--sidebar-border);
+    color: var(--sidebar-text);
+  }
+
+  .mp-banner .btn:hover:not(:disabled) {
+    background-color: rgba(255, 255, 255, 0.09);
+  }
+
+  .mp-banner .btn.primary {
+    background-color: var(--royal-bright);
+    border-color: var(--royal-bright);
+    color: #ffffff;
+  }
+
+  .mp-banner .btn.primary:hover:not(:disabled) {
+    background-color: var(--royal);
+  }
+
+  .mp-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 8px;
+    object-fit: cover;
+    border: 1.5px solid #60a5fa;
+  }
+
+  .mp-summary-strip {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .mp-qa-card {
+    padding: 12px 14px;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    border-left: 3px solid transparent;
+    background-color: var(--surface);
+    transition: border-color var(--t-fast) ease, background-color var(--t-fast) ease;
+  }
+
+  .mp-qa-card.editing {
+    border-color: #93c5fd;
+    border-left-color: var(--royal);
+    background-color: var(--surface-tint);
+  }
+
+  .mp-footer-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 14px 20px;
+    border-radius: var(--radius);
+    background-color: var(--surface);
+    border: 1px solid var(--border);
+    box-shadow: var(--shadow);
+  }
+`;
+
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -103,6 +197,7 @@ export const MasterProfileStep: React.FC<Props> = ({
   const [jsonError, setJsonError] = useState<string | null>(null);
   const [editingQaId, setEditingQaId] = useState<string | null>(null);
   const [qaDraft, setQaDraft] = useState("");
+  const [qaQuery, setQaQuery] = useState("");
 
   const hasStructuredData =
     Boolean(masterCV.contact.full_name) ||
@@ -116,6 +211,16 @@ export const MasterProfileStep: React.FC<Props> = ({
     }
   }, [masterCV, viewTab]);
 
+  const filteredQA = useMemo(() => {
+    const q = qaQuery.trim().toLowerCase();
+    if (!q) return qaMemory;
+    return qaMemory.filter(
+      (entry) =>
+        entry.question.toLowerCase().includes(q) ||
+        entry.answer.toLowerCase().includes(q)
+    );
+  }, [qaMemory, qaQuery]);
+
   const handleApplyJson = () => {
     try {
       const parsed: unknown = JSON.parse(jsonDraft);
@@ -126,7 +231,9 @@ export const MasterProfileStep: React.FC<Props> = ({
         typeof (parsed as { contact?: unknown }).contact !== "object" ||
         (parsed as { contact?: unknown }).contact === null
       ) {
-        setJsonError("JSON must be a MasterCV object containing a 'contact' object.");
+        setJsonError(
+          "JSON must be a MasterCV object containing a 'contact' object."
+        );
         return;
       }
       const p = parsed as Partial<MasterCV>;
@@ -134,13 +241,23 @@ export const MasterProfileStep: React.FC<Props> = ({
         ...masterCV,
         ...p,
         contact: { ...masterCV.contact, ...(p.contact || {}) },
-        experience: Array.isArray(p.experience) ? p.experience : masterCV.experience,
-        education: Array.isArray(p.education) ? p.education : masterCV.education,
+        experience: Array.isArray(p.experience)
+          ? p.experience
+          : masterCV.experience,
+        education: Array.isArray(p.education)
+          ? p.education
+          : masterCV.education,
         projects: Array.isArray(p.projects) ? p.projects : masterCV.projects,
-        publications: Array.isArray(p.publications) ? p.publications : masterCV.publications,
+        publications: Array.isArray(p.publications)
+          ? p.publications
+          : masterCV.publications,
         skills: Array.isArray(p.skills) ? p.skills : masterCV.skills,
-        languages: Array.isArray(p.languages) ? p.languages : masterCV.languages,
-        certifications: Array.isArray(p.certifications) ? p.certifications : masterCV.certifications,
+        languages: Array.isArray(p.languages)
+          ? p.languages
+          : masterCV.languages,
+        certifications: Array.isArray(p.certifications)
+          ? p.certifications
+          : masterCV.certifications,
         hobbies: Array.isArray(p.hobbies) ? p.hobbies : masterCV.hobbies,
       });
       setJsonError(null);
@@ -166,20 +283,20 @@ export const MasterProfileStep: React.FC<Props> = ({
   };
 
   const stages = [
-    { id: 1, label: "Uploading document" },
-    { id: 2, label: "Reading PDF layout" },
-    { id: 3, label: "Extracting CV entities" },
-    { id: 4, label: "Validating & saving" },
+    { id: 1, label: "Uploading file" },
+    { id: 2, label: "Parsing layout" },
+    { id: 3, label: "Structuring CV" },
+    { id: 4, label: "Verifying profile" },
   ] as const;
 
   const progressPct = importProgress
     ? importProgress.stage === 1
       ? 18
       : importProgress.stage === 2
-      ? 48
-      : importProgress.stage === 3
-      ? 78
-      : 95
+        ? 48
+        : importProgress.stage === 3
+          ? 78
+          : 95
     : 0;
 
   const renderQuickForm = () => (
@@ -287,7 +404,7 @@ export const MasterProfileStep: React.FC<Props> = ({
       </div>
 
       <label className="field">
-        Professional Summary / Kurzprofil
+        Executive Summary / Kurzprofil
         <textarea
           rows={3}
           value={masterCV.summary}
@@ -298,7 +415,7 @@ export const MasterProfileStep: React.FC<Props> = ({
       </label>
 
       <label className="field">
-        Additional Context &amp; Notes (courses, tools, availability, metrics)
+        Supporting Context &amp; Notes (availability, lab tooling, metrics)
         <textarea
           rows={3}
           value={masterCV.additional_notes}
@@ -308,53 +425,81 @@ export const MasterProfileStep: React.FC<Props> = ({
               additional_notes: e.target.value,
             })
           }
-          placeholder="E.g. Available 20h/week as Werkstudent, built Docker CI/CD pipelines in lab..."
+          placeholder="e.g., 20h/week Werkstudent availability, maintained GitHub Actions & Docker pipelines..."
         />
       </label>
     </div>
   );
 
+  const renderProfileEditor = () => {
+    if (viewTab === "json") {
+      return (
+        <div>
+          <textarea
+            rows={18}
+            value={jsonDraft}
+            onChange={(e) => setJsonDraft(e.target.value)}
+            style={{
+              fontFamily: '"JetBrains Mono", monospace',
+              fontSize: "0.8rem",
+            }}
+          />
+          <div className="row" style={{ marginTop: 10 }}>
+            <button className="btn primary" onClick={handleApplyJson}>
+              Apply JSON Changes
+            </button>
+          </div>
+        </div>
+      );
+    }
+    if (viewTab === "form" || !hasStructuredData) {
+      return renderQuickForm();
+    }
+    return (
+      <ExtractedProfileCards masterCV={masterCV} onChange={onUpdateMasterCV} />
+    );
+  };
+
   return (
     <div>
+      <style>{MASTER_STEP_CSS}</style>
+
       <div className="card">
-        <div className="row-between" style={{ marginBottom: 12 }}>
+        <div className="mp-banner">
           <div>
-            <h2>1. Master CV Extraction Workbench</h2>
+            <h2>1. Career Vault &amp; CV Parser</h2>
             <span className="muted">
-              Drop any PDF or <code>.tex</code> file — Gemini extracts it into
-              editable structured cards.
+              Import a PDF or <code>.tex</code> resume to build your verified
+              career record.
             </span>
           </div>
+
           <div className="row">
             {hasPhoto && (
               <img
                 src={`/api/profile/photo?v=${photoVersion}`}
-                alt="Saved CV Photo"
-                title="Saved CV Photo (auto-applied to photo-capable Overleaf templates)"
-                style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 8,
-                  objectFit: "cover",
-                  border: "1.5px solid var(--primary)",
-                }}
+                alt="Saved CV portrait"
+                title="Auto-applied to photo-enabled templates"
+                className="mp-avatar"
               />
             )}
             <button
+              type="button"
               className="btn"
               disabled={busy}
               onClick={onOpenPhotoUpload}
-              title="Upload or crop your CV portrait photo (stored locally in data/profile_photo.jpg)"
+              title="Crop and save portrait locally (data/profile_photo.jpg)"
             >
               <Camera size={15} />
-              {hasPhoto ? "Change Photo" : "Upload Photo"}
+              {hasPhoto ? "Replace Portrait" : "Add Portrait"}
             </button>
             {hasPhoto && (
               <button
+                type="button"
                 className="btn danger"
                 disabled={busy}
-                title="Remove saved CV photo"
-                aria-label="Remove saved CV photo"
+                title="Remove saved portrait"
+                aria-label="Remove saved portrait"
                 style={{ padding: "8px 9px" }}
                 onClick={onDeletePhoto}
               >
@@ -363,43 +508,42 @@ export const MasterProfileStep: React.FC<Props> = ({
             )}
             {uploadedSource && (
               <button
+                type="button"
                 className="btn"
                 onClick={() => setShowSplitWorkbench((v) => !v)}
               >
                 <Eye size={15} />
-                {showSplitWorkbench
-                  ? "Hide Source Preview"
-                  : "Show Source Preview"}
+                {showSplitWorkbench ? "Hide Original" : "Compare Original"}
               </button>
             )}
             {hasStructuredData && (
               <button
+                type="button"
                 className="btn danger"
                 disabled={busy}
                 onClick={onClearMasterCV}
               >
                 <Trash2 size={15} />
-                Clear CV
+                Reset Vault
               </button>
             )}
             <button
+              type="button"
               className="btn primary"
               disabled={busy}
               onClick={onSaveMasterCV}
             >
               <Save size={15} />
-              Save Master CV
+              Save Vault
             </button>
           </div>
         </div>
 
-        {/* Short, to-the-point explanation of what a Master CV is */}
         <div className="alert info" style={{ marginBottom: 16 }}>
           <span>
-            <strong>What is a Master CV?</strong> Your complete source of truth
-            (all roles, degrees, projects, publications, and skills). For every
-            job you paste, Deutsch CV Tailor selects and adapts only the most
-            relevant verified facts from here — never inventing experience.
+            <strong>Grounded Source of Truth:</strong> Store every role, degree,
+            project, publication, and skill here. Tailoring draws strictly from
+            verified facts in your vault—never fabricating claims.
           </span>
         </div>
 
@@ -407,21 +551,25 @@ export const MasterProfileStep: React.FC<Props> = ({
           <div className="pipeline-card">
             <div className="row-between">
               <div className="row">
-                <Loader2 size={18} className="spin" color="var(--primary)" />
+                <Loader2 size={18} className="spin" color="var(--royal)" />
                 <div>
                   <strong style={{ fontSize: "0.94rem" }}>
-                    Extracting {importProgress.filename}
+                    Parsing {importProgress.filename}
                   </strong>
                   <div className="muted" style={{ fontSize: "0.78rem" }}>
-                    {formatBytes(importProgress.fileSizeBytes)} · Hybrid PDF
-                    parser · Elapsed{" "}
+                    {formatBytes(importProgress.fileSizeBytes)} · Hybrid
+                    document parser · Elapsed{" "}
                     <span className="mono-tag">
                       {formatTimer(importProgress.elapsedSeconds)}
                     </span>
                   </div>
                 </div>
               </div>
-              <button className="btn danger" onClick={onCancelImport}>
+              <button
+                type="button"
+                className="btn danger"
+                onClick={onCancelImport}
+              >
                 <X size={15} />
                 Cancel
               </button>
@@ -447,9 +595,8 @@ export const MasterProfileStep: React.FC<Props> = ({
                 return (
                   <div
                     key={st.id}
-                    className={`pipeline-step ${
-                      isDone ? "done" : isActive ? "active" : ""
-                    }`}
+                    className={`pipeline-step ${isDone ? "done" : isActive ? "active" : ""
+                      }`}
                   >
                     {isDone ? (
                       <CheckCircle2 size={14} />
@@ -478,16 +625,15 @@ export const MasterProfileStep: React.FC<Props> = ({
               <UploadCloud size={22} />
             </div>
             <div style={{ fontWeight: 700, marginBottom: 4 }}>
-              Drop your Master CV here, or click to browse
+              Drop a resume file here, or browse from disk
             </div>
             <div className="muted" style={{ marginBottom: 14 }}>
-              Supports every PDF (text, multi-column, Canva, scanned) as well as{" "}
-              <code>.tex</code>, <code>.md</code>, and <code>.txt</code> up to
-              15 MB
+              Multi-column PDFs, LaTeX (<code>.tex</code>), Markdown (
+              <code>.md</code>), and plain text up to 15 MB
             </div>
             <label className="btn primary" style={{ cursor: "pointer" }}>
               <FileText size={15} />
-              Choose PDF or .tex File
+              Select Resume File
               <input
                 type="file"
                 className="sr-only"
@@ -503,39 +649,38 @@ export const MasterProfileStep: React.FC<Props> = ({
           </div>
         )}
 
-        <div className="row-between" style={{ marginBottom: 14 }}>
+        <div className="mp-summary-strip">
           <div className="row" style={{ gap: 6 }}>
-            <span className="badge">
-              {masterCV.experience.length} Experience
-            </span>
-            <span className="badge">
-              {masterCV.education.length} Education
-            </span>
+            <span className="badge">{masterCV.experience.length} Roles</span>
+            <span className="badge">{masterCV.education.length} Degrees</span>
             <span className="badge">{masterCV.projects.length} Projects</span>
             <span className="badge">
               {(masterCV.publications || []).length} Publications
             </span>
             <span className="badge">{masterCV.skills.length} Skill Groups</span>
             <span className="badge">
-              {(masterCV.hobbies || []).length} Hobbies
+              {(masterCV.hobbies || []).length} Interests
             </span>
           </div>
 
           <div className="row" style={{ gap: 6 }}>
             <button
+              type="button"
               className={`btn ${viewTab === "cards" ? "primary" : ""}`}
               onClick={() => setViewTab("cards")}
             >
               <Layers size={14} />
-              Extracted Cards
+              Structured Cards
             </button>
             <button
+              type="button"
               className={`btn ${viewTab === "form" ? "primary" : ""}`}
               onClick={() => setViewTab("form")}
             >
-              Contact &amp; Notes
+              Identity &amp; Notes
             </button>
             <button
+              type="button"
               className={`btn ${viewTab === "json" ? "primary" : ""}`}
               onClick={() => {
                 setJsonDraft(JSON.stringify(masterCV, null, 2));
@@ -544,7 +689,7 @@ export const MasterProfileStep: React.FC<Props> = ({
               }}
             >
               <Code2 size={14} />
-              JSON Schema
+              JSON
             </button>
           </div>
         </div>
@@ -555,7 +700,7 @@ export const MasterProfileStep: React.FC<Props> = ({
           <div className="workbench-split">
             <div className="workbench-pane">
               <div className="workbench-pane-header">
-                <span>Original Source: {uploadedSource.filename}</span>
+                <span>Source: {uploadedSource.filename}</span>
                 <span className="mono-tag">
                   {uploadedSource.isPdf ? "PDF" : "TEXT / TEX"}
                 </span>
@@ -575,65 +720,16 @@ export const MasterProfileStep: React.FC<Props> = ({
 
             <div className="workbench-pane">
               <div className="workbench-pane-header">
-                <span>Extracted Structured Profile</span>
-                <span className="badge matched">Verified Schema</span>
+                <span>Structured Profile</span>
+                <span className="badge matched">Schema Verified</span>
               </div>
               <div style={{ padding: 14, maxHeight: 560, overflowY: "auto" }}>
-                {viewTab === "json" ? (
-                  <div>
-                    <textarea
-                      rows={18}
-                      value={jsonDraft}
-                      onChange={(e) => setJsonDraft(e.target.value)}
-                      style={{
-                        fontFamily: '"JetBrains Mono", monospace',
-                        fontSize: "0.8rem",
-                      }}
-                    />
-                    <div className="row" style={{ marginTop: 10 }}>
-                      <button
-                        className="btn primary"
-                        onClick={handleApplyJson}
-                      >
-                        Apply JSON Changes
-                      </button>
-                    </div>
-                  </div>
-                ) : viewTab === "form" ? (
-                  renderQuickForm()
-                ) : (
-                  <ExtractedProfileCards
-                    masterCV={masterCV}
-                    onChange={onUpdateMasterCV}
-                  />
-                )}
+                {renderProfileEditor()}
               </div>
             </div>
           </div>
-        ) : viewTab === "json" ? (
-          <div>
-            <textarea
-              rows={18}
-              value={jsonDraft}
-              onChange={(e) => setJsonDraft(e.target.value)}
-              style={{
-                fontFamily: '"JetBrains Mono", monospace',
-                fontSize: "0.82rem",
-              }}
-            />
-            <div className="row" style={{ marginTop: 10 }}>
-              <button className="btn primary" onClick={handleApplyJson}>
-                Apply JSON Changes
-              </button>
-            </div>
-          </div>
-        ) : viewTab === "form" || !hasStructuredData ? (
-          renderQuickForm()
         ) : (
-          <ExtractedProfileCards
-            masterCV={masterCV}
-            onChange={onUpdateMasterCV}
-          />
+          renderProfileEditor()
         )}
       </div>
 
@@ -649,123 +745,154 @@ export const MasterProfileStep: React.FC<Props> = ({
 
       {qaMemory.length > 0 && (
         <div className="card">
-          <h3 style={{ marginBottom: 10 }}>
-            Saved Q&amp;A Memory ({qaMemory.length})
-          </h3>
+          <div className="row-between" style={{ marginBottom: 10 }}>
+            <h3 style={{ margin: 0 }}>
+              Verified Answer Vault{" "}
+              <span className="mono-tag">{filteredQA.length}/{qaMemory.length}</span>
+            </h3>
+            <div style={{ position: "relative", width: 240, maxWidth: "100%" }}>
+              <Search
+                size={13}
+                aria-hidden="true"
+                style={{
+                  position: "absolute",
+                  left: 10,
+                  top: "50%",
+                  transform: "translateY(-50%)",
+                  color: "var(--muted)",
+                  pointerEvents: "none",
+                }}
+              />
+              <input
+                type="text"
+                value={qaQuery}
+                onChange={(e) => setQaQuery(e.target.value)}
+                placeholder="Search saved answers..."
+                aria-label="Search saved Q&A memory"
+                style={{ padding: "6px 10px 6px 30px", fontSize: "0.8rem" }}
+              />
+            </div>
+          </div>
+
           <div className="alert info" style={{ marginBottom: 14 }}>
             <span>
-              <strong>What is Q&amp;A Memory?</strong> Concrete details and
-              clarifications you&apos;ve answered in past gap questionnaires.
-              Saved answers are reused automatically on future job applications
-              so you never have to repeat yourself.
+              <strong>Reusable Clarifications:</strong> Answers from past gap
+              audits are automatically retrieved for matching roles so you
+              never re-explain context.
             </span>
           </div>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            {qaMemory.map((entry) => {
-              const isEditing = editingQaId === entry.id;
-              return (
-                <div
-                  key={entry.id}
-                  style={{
-                    padding: "12px 14px",
-                    border: "1px solid var(--border)",
-                    borderRadius: 10,
-                    background: isEditing ? "var(--surface-tint)" : "#fff",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "flex-start",
-                      gap: 12,
-                    }}
-                  >
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontSize: "0.88rem",
-                          fontWeight: 600,
-                          marginBottom: 4,
-                        }}
-                      >
-                        {entry.question}
-                      </div>
-                      {isEditing ? (
-                        <div style={{ marginTop: 6 }}>
-                          <textarea
-                            rows={2}
-                            autoFocus
-                            value={qaDraft}
-                            onChange={(e) => setQaDraft(e.target.value)}
-                          />
-                          <div className="row" style={{ marginTop: 8 }}>
-                            <button
-                              className="btn primary"
-                              style={{ padding: "5px 11px", fontSize: "0.8rem" }}
-                              disabled={busy || !qaDraft.trim()}
-                              onClick={() => {
-                                onUpdateQAMemory(entry.id, qaDraft.trim());
-                                setEditingQaId(null);
-                              }}
-                            >
-                              <Check size={14} />
-                              Save
-                            </button>
-                            <button
-                              className="btn"
-                              style={{ padding: "5px 11px", fontSize: "0.8rem" }}
-                              onClick={() => setEditingQaId(null)}
-                            >
-                              <X size={14} />
-                              Cancel
-                            </button>
-                          </div>
-                        </div>
-                      ) : (
-                        <div className="muted">{entry.answer}</div>
-                      )}
-                    </div>
 
-                    {!isEditing && (
-                      <div className="row" style={{ flexShrink: 0, gap: 6 }}>
-                        <button
-                          className="btn"
-                          title="Edit answer"
-                          aria-label="Edit answer"
-                          style={{ padding: "6px 9px" }}
-                          onClick={() => {
-                            setEditingQaId(entry.id);
-                            setQaDraft(entry.answer);
+          {filteredQA.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>
+              No saved answers match &ldquo;{qaQuery}&rdquo;.
+            </p>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {filteredQA.map((entry) => {
+                const isEditing = editingQaId === entry.id;
+                return (
+                  <div
+                    key={entry.id}
+                    className={`mp-qa-card ${isEditing ? "editing" : ""}`}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "flex-start",
+                        gap: 12,
+                      }}
+                    >
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <div
+                          style={{
+                            fontSize: "0.88rem",
+                            fontWeight: 600,
+                            marginBottom: 4,
                           }}
                         >
-                          <Pencil size={14} />
-                        </button>
-                        <button
-                          className="btn danger"
-                          title="Delete memory"
-                          aria-label="Delete memory"
-                          style={{ padding: "6px 9px" }}
-                          onClick={() => onDeleteQAMemory(entry.id)}
-                        >
-                          <Trash2 size={14} />
-                        </button>
+                          {entry.question}
+                        </div>
+                        {isEditing ? (
+                          <div style={{ marginTop: 6 }}>
+                            <textarea
+                              rows={2}
+                              autoFocus
+                              value={qaDraft}
+                              onChange={(e) => setQaDraft(e.target.value)}
+                            />
+                            <div className="row" style={{ marginTop: 8 }}>
+                              <button
+                                type="button"
+                                className="btn primary"
+                                style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                                disabled={busy || !qaDraft.trim()}
+                                onClick={() => {
+                                  onUpdateQAMemory(entry.id, qaDraft.trim());
+                                  setEditingQaId(null);
+                                }}
+                              >
+                                <Check size={14} />
+                                Save
+                              </button>
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ padding: "5px 11px", fontSize: "0.8rem" }}
+                                onClick={() => setEditingQaId(null)}
+                              >
+                                <X size={14} />
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="muted">{entry.answer}</div>
+                        )}
                       </div>
-                    )}
+
+                      {!isEditing && (
+                        <div className="row" style={{ flexShrink: 0, gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn"
+                            title="Edit answer"
+                            aria-label="Edit answer"
+                            style={{ padding: "6px 9px" }}
+                            onClick={() => {
+                              setEditingQaId(entry.id);
+                              setQaDraft(entry.answer);
+                            }}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="btn danger"
+                            title="Remove answer"
+                            aria-label="Remove answer"
+                            style={{ padding: "6px 9px" }}
+                            onClick={() => onDeleteQAMemory(entry.id)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
-      <div className="row-between">
+      <div className="mp-footer-bar">
         <span className="muted">
-          Next: Paste your target job description &amp; choose DE / EN / Both.
+          Next: Paste the target role description &amp; select DE / EN / Both.
         </span>
-        <button className="btn primary" onClick={onNext}>
-          Continue to Job Description →
+        <button type="button" className="btn primary" onClick={onNext}>
+          Proceed to Job Analysis →
         </button>
       </div>
     </div>
