@@ -1,6 +1,8 @@
+<!-- 
 <p align="center">
   <img src="./frontend/public/logo.svg" alt="Deutsch CV Tailor Logo" width="96" height="96" />
 </p>
+-->
 
 <h1 align="center">Deutsch CV Tailor</h1>
 
